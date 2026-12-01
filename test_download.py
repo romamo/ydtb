@@ -1,11 +1,11 @@
 import asyncio
 import traceback
 
-from config import Config
-from plugins.oauth import OauthInnerTube
-from plugins.streams import download, open_video, select_stream
+from ydtb.config import Config
+from ydtb.plugins.oauth import OauthInnerTube
+from ydtb.plugins.streams import download, open_video, select_stream
 
-Config.PROXY = None  # e.g. 'http://user:password@host:port'
+Config.PROXY = None  # e.g. 'http://host:port'
 proxies = {"https": Config.PROXY} if Config.PROXY else None
 
 url = 'https://youtu.be/HEWudiLQam4'

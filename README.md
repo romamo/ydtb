@@ -1,48 +1,62 @@
-# YouTube Video Download Bot
+# ydtb
 
-> A Telegram bot that can search and download YouTube videos & playlists🔥
----------------------
-<br>
-<p align="center">
-<a href="https://python.org"><img src="http://forthebadge.com/images/badges/made-with-python.svg" alt="made-with-python"></a>
-<br>
-    <img src="https://img.shields.io/github/stars/sanila2007/YouTube_bot_telegram?style=for-the-badge" alt="Stars">
-    <img src="https://img.shields.io/github/forks/sanila2007/YouTube_bot_telegram?style=for-the-badge" alt="Forks">
-    <img src="https://img.shields.io/github/watchers/sanila2007/YouTube_bot_telegram?style=for-the-badge" alt="Watchers"> 
-<br>
-    <img src="https://img.shields.io/github/license/sanila2007/YouTube_bot_telegram?style=for-the-badge" alt="License">
-    <img src="https://img.shields.io/github/repo-size/sanila2007/YouTube_bot_telegram?style=for-the-badge" alt="Repository Size">
-    <img src="https://img.shields.io/github/contributors/sanila2007/YouTube_bot_telegram?style=for-the-badge" alt="Contributors">
-    <img src="https://img.shields.io/github/issues/sanila2007/YouTube_bot_telegram?style=for-the-badge" alt="Issues">
-</p>
+A minimalist Telegram bot that downloads YouTube videos and playlists and sends them back to the chat. Each user can sign in to their own YouTube account through Google's device flow.
 
-## Config Vars
-1. `API_ID` - Telegram API_ID, get it from my.telegram.org/apps
-2. `API_HASH` - Telegram API_HASH, get it from my.telegram.org/apps
-3. `BOT_TOKEN` - A Valid Telegram Bot Token, get it from @Botfather
+## Run it
 
-## Features
+You need a bot token from [@BotFather](https://t.me/BotFather) and an API ID and hash from [my.telegram.org/apps](https://my.telegram.org/apps). The bot reads them from the environment:
 
-- Search for YouTube videos
-- Download YouTube videos
-- Download videos from playlists
-- Download videos from playlists in audio format
+| Variable | Meaning |
+|---|---|
+| `API_ID` | Telegram API ID |
+| `API_HASH` | Telegram API hash |
+| `BOT_TOKEN` | the bot's token |
+| `WORKDIR` | where the Telegram session is kept (default `./data`) |
+| `PROXY` | optional HTTPS proxy URL for YouTube, such as `http://host:port`; credentials go before the host as in any proxy URL |
 
-## Disclaimer 
+The Telegram session and users' YouTube tokens are written to `data/` under the working directory, so keep that folder between runs and private.
 
-- This bot is licensed under <b>GNU General Public License v3.0</b>
-- You are free to use this code in any of your projects, but you MUST include the following in your `README.md` (Copy & paste)
-```
-## Credits
+### With Docker
 
-- [YouTube-bot-telegram](https://github.com/sanila2007/YouTube_bot_telegram)
+```bash
+docker run -d --name ydtb --restart unless-stopped \
+  -e API_ID -e API_HASH -e BOT_TOKEN \
+  -v ydtb-data:/srv/ydtb/data \
+  ghcr.io/romamo/ydtb:latest
 ```
 
+### With uv
+
+Install a [release](https://github.com/romamo/ydtb/releases) as a command (needs [uv](https://docs.astral.sh/uv/) and git), then run it:
+
+```bash
+uv tool install --python 3.14 git+https://github.com/romamo/ydtb@vX.Y.Z
+ydtb
+```
+
+To run it as a service, see [systemd/README.md](systemd/README.md).
+
+## Use it
+
+- Send a YouTube link: the bot asks you to sign in to YouTube once, then sends the video (360p when YouTube serves it)
+- Send a playlist link: the bot sends every video of the playlist
+- `/playlist_aud <link>`: the bot sends every video of the playlist as audio
+
+## Develop
+
+```bash
+uv sync --frozen
+uv run pytest
+uv run ruff format --check . && uv run ruff check . && uv run mypy
+uv run ydtb
+```
+
+Where the project is heading is in [docs/product.md](docs/product.md). Releases are cut by [shipmill](https://github.com/shipmill/shipmill): each pull request adds its changelog entry to `changelog.d/`.
+
+## License
+
+GNU General Public License v3.0, see [LICENSE](LICENSE).
+
 ## Credits
 
-- [Sanila Ranatunga](https://github.com/sanila2007)
-
-Any issues with this? Feel free to open a [New Issue](https://github.com/sanila2007/YouTube_bot_telegram/issues)
-
-> Made with 💞 by <a href="https://github.com/sanila2007/YouTube_bot_telegram">@sanila2007</a>
- 
+- [YouTube-bot-telegram](https://github.com/sanila2007/YouTube_bot_telegram) by [Sanila Ranatunga](https://github.com/sanila2007), which this bot is forked from

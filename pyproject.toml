@@ -1,7 +1,9 @@
 [project]
 name = "ydtb"
 version = "0.1.0"
-description = "Add your description here"
+description = "A minimalist Telegram bot that downloads YouTube videos and playlists"
+readme = "README.md"
+license = "GPL-3.0-only"
 requires-python = ">=3.14"
 dependencies = [
     "imageio-ffmpeg>=0.6.0",
@@ -9,6 +11,17 @@ dependencies = [
     "pytubefix @ git+https://github.com/romamo/pytubefix.git@7f591577842fce82886471c9e51e6f1ffe992036",
     "tgcrypto>=1.2.5",
 ]
+
+[project.scripts]
+ydtb = "ydtb.bot:main"
+
+[project.urls]
+Repository = "https://github.com/romamo/ydtb"
+Issues = "https://github.com/romamo/ydtb/issues"
+
+[build-system]
+requires = ["uv_build>=0.12.5,<0.13"]
+build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
@@ -37,16 +50,15 @@ quote-style = "preserve"
 
 [tool.mypy]
 python_version = "3.14"
-files = ["bot.py", "config.py", "plugins", "tests"]
+files = ["src", "tests"]
+mypy_path = "src"
 warn_unused_ignores = true
-# plugins/ is a namespace package, as Pyrogram loads it by path
-explicit_package_bases = true
 warn_redundant_casts = true
 
 # The modules with tests are checked strictly; the handlers inherited from upstream are not annotated yet
 [[tool.mypy.overrides]]
 # (mypy reads `strict` only globally, so its flags are listed one by one)
-module = ["plugins.streams", "plugins.oauth", "tests.*"]
+module = ["ydtb.bot", "ydtb.plugins.streams", "ydtb.plugins.oauth", "tests.*"]
 check_untyped_defs = true
 disallow_any_generics = true
 disallow_incomplete_defs = true

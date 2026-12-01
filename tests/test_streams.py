@@ -12,7 +12,7 @@ from imageio_ffmpeg import get_ffmpeg_exe
 from pytubefix import Stream, StreamQuery
 from pytubefix.monostate import Monostate
 
-from plugins.streams import NoAvailableStream, Selection, download, is_available, select_from_streams
+from ydtb.plugins.streams import NoAvailableStream, Selection, download, is_available, select_from_streams
 
 WATCH_URL = 'https://www.youtube.com/watch?v=test'
 
