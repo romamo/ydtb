@@ -4,7 +4,7 @@ requires = ">=0.200"
 name = "ydtb"
 
 # off: do nothing; dry-run: show the release commit it would make; release: release
-mode = "dry-run"                    # switched to release once a dry run on main shows the commit it would make
+mode = "release"                    # a dry run on main showed stable 0.2.0 from the 4 pending entries (2026-12-01)
 branch = "main"
 
 # pyproject: [project] version in pyproject.toml and uv.lock; none: tags and CHANGELOG only
