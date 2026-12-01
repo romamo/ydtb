@@ -1,6 +1,6 @@
 [project]
 name = "ydtb"
-version = "0.2.0"
+version = "0.2.1"
 description = "A minimalist Telegram bot that downloads YouTube videos and playlists"
 readme = "README.md"
 license = "GPL-3.0-only"
