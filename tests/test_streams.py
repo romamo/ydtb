@@ -47,8 +47,8 @@ def format_data(
     return data
 
 
-def monostate() -> Monostate:
-    return Monostate(on_progress=None, on_complete=None, title='Clip')
+def monostate(title: str = 'Clip') -> Monostate:
+    return Monostate(on_progress=None, on_complete=None, title=title)
 
 
 def make_streams(*itags: int) -> StreamQuery:
@@ -180,13 +180,14 @@ FFMPEG_SOURCES = {
 class GeneratedStream(Stream):  # type: ignore[misc]  # pytubefix ships no type hints
     """A stream whose download renders a short clip with ffmpeg instead of fetching it from YouTube."""
 
-    def __init__(self, itag: int, kind: str | None) -> None:
-        super().__init__(format_data(itag), monostate(), '', '')
+    def __init__(self, itag: int, kind: str | None, title: str = 'Clip') -> None:
+        super().__init__(format_data(itag), monostate(title), '', '')
         self.kind = kind
         self.downloads: list[str] = []
 
     def download(self, output_path: str, filename_prefix: str = '', **kwargs: Any) -> str:
-        path = str(Path(output_path) / f'{filename_prefix}{self.default_filename}')
+        # Named the way pytubefix's own download names the file
+        path: str = self.get_file_path(output_path=output_path, filename_prefix=filename_prefix, file_system='ext4')
         if self.kind is None:
             Path(path).write_bytes(b'not a media file')
         else:
@@ -218,6 +219,18 @@ def test_download_merges_video_and_audio_parts_into_one_file(tmp_path: Path) -> 
     assert path == str(tmp_path / 'Clip.mp4')
     assert media_streams(path) == ['Video', 'Audio']
     assert [p.name for p in tmp_path.iterdir()] == ['Clip.mp4']
+
+
+@pytest.mark.parametrize('title', ['Earn 10K/Month', '/../Escape', 'Back\\slash'])
+def test_merged_file_stays_directly_in_the_output_path_whatever_the_title(tmp_path: Path, title: str) -> None:
+    selection = Selection(video=GeneratedStream(134, 'video', title), audio=GeneratedStream(140, 'audio', title))
+
+    path = Path(download(selection, str(tmp_path)))
+
+    assert path.parent == tmp_path
+    assert '/' not in path.name and '\\' not in path.name
+    assert media_streams(str(path)) == ['Video', 'Audio']
+    assert [p.name for p in tmp_path.iterdir()] == [path.name]
 
 
 def test_download_removes_the_parts_when_the_merge_fails(tmp_path: Path) -> None:
