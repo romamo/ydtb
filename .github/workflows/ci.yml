@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  pull_request:
+  # Main CD calls this workflow on every push to main and deploys only when it passes
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    # A GitHub-hosted runner: pull requests, forks included, never run on the production host
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          python-version: 3.14
+      - run: uv sync --frozen
+      - name: Format
+        run: uv run --frozen ruff format --check .
+      - name: Lint
+        run: uv run --frozen ruff check --output-format github .
+      - name: Type check
+        run: uv run --frozen mypy
+      - name: Tests
+        run: uv run --frozen pytest

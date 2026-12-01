@@ -1,0 +1,18 @@
+[Unit]
+Description=ydtb
+After=network.target
+
+[Service]
+User=ydtb
+Group=ydtb
+EnvironmentFile=-/home/ydtb/.env
+EnvironmentFile=-/home/ydtb/main/systemd/ydtb.ini
+WorkingDirectory=/home/ydtb/main
+ExecStart=/bin/sh -c '${PYTHON_BIN} bot.py'
+Restart=always
+KillMode=mixed
+TimeoutStopSec=5
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
