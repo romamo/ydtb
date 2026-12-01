@@ -2,11 +2,17 @@ name: CI
 
 on:
   pull_request:
-  # Main CD calls this workflow on every push to main and deploys only when it passes
+  push:
+    branches: [main]
+  # shipmill's release workflow checks the release commit through this workflow before it tags it
   workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ inputs.ref || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -14,11 +20,13 @@ permissions:
 
 jobs:
   checks:
-    # A GitHub-hosted runner: pull requests, forks included, never run on the production host
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Empty outside a workflow_call, so pull requests and pushes check out their own commit
+          ref: ${{ inputs.ref }}
       - uses: astral-sh/setup-uv@v10.2.0
         with:
           python-version: 3.14
@@ -31,3 +39,31 @@ jobs:
         run: uv run --frozen mypy
       - name: Tests
         run: uv run --frozen pytest
+
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          python-version: 3.14
+      - run: uv build --out-dir dist
+      - name: The wheel imports every handler module
+        # Run outside the checkout, so nothing is imported from the source tree. Kurigram only logs a plugin
+        # module that fails to import, so each one is imported here directly
+        working-directory: ${{ runner.temp }}
+        run: |
+          wheel=$(ls "$GITHUB_WORKSPACE"/dist/*.whl)
+          uv run --isolated --no-project --python 3.14 --with "$wheel" python -c "
+          import importlib
+          from ydtb.bot import PLUGINS
+          for name in PLUGINS['include']:
+              importlib.import_module(f'ydtb.plugins.{name}')
+          "
+      - name: The image builds and imports the bot
+        run: |
+          docker build --tag ydtb:check .
+          docker run --rm --entrypoint python ydtb:check -c "import ydtb.bot"

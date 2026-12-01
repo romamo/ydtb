@@ -16,9 +16,9 @@ from pyrogram.types import (
 # from youtubesearchpython import VideosSearch
 from pytubefix import extract
 
-from config import Config
-from plugins.oauth import AuthorizationPending, DeviceCodeRejected, OauthInnerTube
-from plugins.streams import DOWNLOAD_SLOTS, Progress, download, open_video, select_stream
+from ydtb.config import Config
+from ydtb.plugins.oauth import AuthorizationPending, DeviceCodeRejected, OauthInnerTube
+from ydtb.plugins.streams import DOWNLOAD_SLOTS, Progress, download, open_video, select_stream
 
 ssl._create_default_https_context = ssl._create_unverified_context  # type: ignore[assignment]
 

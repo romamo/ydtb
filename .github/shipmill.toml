@@ -1,0 +1,102 @@
+# shipmill reads this file on every run: https://github.com/shipmill/shipmill
+# The oldest shipmill this file is written for; an older one stops and says how to update
+requires = ">=0.200"
+name = "ydtb"
+
+# off: do nothing; dry-run: show the release commit it would make; release: release
+mode = "dry-run"                    # switched to release once a dry run on main shows the commit it would make
+branch = "main"
+
+# pyproject: [project] version in pyproject.toml and uv.lock; none: tags and CHANGELOG only
+version_files = "pyproject"
+
+# Commands run after the version is written, before the commit; a failure stops the release
+after_stamp = ["uv lock --check"]
+
+[changelog]
+path = "CHANGELOG.md"
+style = "keep-a-changelog"
+# Each pull request adds its entry as a file in this folder instead of editing the CHANGELOG;
+# a stable release writes them into its section and deletes them
+fragments = "changelog.d"
+
+[bump]
+from = "headings"
+major = ["Breaking"]
+minor = ["Added", "Changed", "Deprecated", "Removed"]
+patch = ["Fixed", "Security"]
+
+[gates]
+# An open issue with this label holds the listed lanes
+blocker_label = "release-blocker"
+blocker_lanes = ["rc", "stable"]
+# Inclusive UTC date ranges when the listed lanes hold, such as "2026-12-24..2027-01-02"
+freeze = []
+freeze_lanes = ["dev", "rc", "stable"]
+
+# Each lane releases when one of its triggers is due and no gate holds it; every lane can
+# also be started by hand. One run releases one lane, in the order hotfix, stable, rc, dev.
+
+# [lanes.dev]                       # X.Y.Z.devN after every batch of merges
+# quiet_minutes = 30
+# dispatch = ["publish.yml"]
+
+# [lanes.rc]                        # X.Y.ZrcN for people who try a change first, by hand or on a schedule
+# schedule = ["Mon-Fri 07:00 UTC"]
+# github_release = true
+
+[lanes.stable]                      # X.Y.Z after every batch of merges; a breaking change waits for you
+quiet_minutes = 30
+github_release = true
+dispatch = ["publish.yml"]          # the image ghcr.io/romamo/ydtb:X.Y.Z; `uv tool install` takes the tag itself
+
+[lanes.hotfix]                      # X.Y.(Z+1) from release/X.Y with chosen PRs, by hand only
+github_release = true
+dispatch = ["publish.yml"]
+
+# Environments a release deploys to. The workflow runs on workflow_dispatch with `tag` and
+# `environment` inputs, and its job sets `environment: ${{ inputs.environment }}`, so
+# GitHub records a deployment for each run. With from or health, run
+# `uvx shipmill==0.200.2 init --operate`:
+# its workflow checks health every 10 minutes and promotes after the bake.
+# [environments.staging]
+# lane = "stable"                   # deploy every release of this lane when it lands
+# workflow = "deploy.yml"
+# health = "https://staging.example.com/health"
+#
+# [environments.production]
+# from = "staging"                  # promoted from staging once it baked there
+# workflow = "deploy.yml"
+# health = "https://example.com/health"
+# bake_minutes = 60                 # how long staging stays healthy before promotion
+
+# Lines a release rewrites besides the version files; each pattern matches exactly once.
+# The replacement can use {name}, {version}, {semver}, {minor} (X.Y), and {date}.
+# [[version_lines]]
+# file = "README.md"
+# pattern = 'ydtb v\d+\.\d+\.\d+'
+# replace = "ydtb v{version}"
+
+# How far shipmill goes by itself at each stage: observe (report only), propose (open an issue
+# saying what it would do; a person does it), or act. An open issue labelled shipmill-hold
+# turns every act into propose until it is closed. intake is observe or propose, never act:
+# under propose it still groups the requests and files the opportunities, and the
+# maintainer's accept or decline is the one step left to a person.
+[autonomy]
+# Roman, 2026-12-01: ydtb is Shipmill's full-cycle pilot (issue -> fix -> merge -> release, no person in the session)
+triage = "act"                      # verdicts, labels and closes without a person
+fix = "act"                         # a branch and a PR per implement; CI (ruff, mypy, pytest, package, image) checks it
+land = "act"                        # merge on green CI; a merge releases through the stable lane, and the owner's deploy repo picks the release up
+release = "act"                     # cut the release a lane is due
+revert = "observe"                  # a red main is reported; a person decides the revert
+
+# What the gate starts a Claude Code session for
+[agents]
+prompt = "/shipmill:github-issue-triage {repo} triage the new issues"
+plugin = "host"                     # each person installs the plugin
+app_id = 5209412                    # sessions write as shipmill-romamo[bot]
+mode = "headless"                   # nobody watches the session: questions go to GitHub as needs-decision
+retry_hours = 24
+notify = true
+remind_hours = 4
+max_wait_minutes = 15

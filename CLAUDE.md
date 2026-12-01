@@ -4,27 +4,27 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-Telegram bot (Kurigram, a maintained Pyrogram fork imported as `pyrogram`) that downloads YouTube videos and playlists via `pytubefix` and sends them back to the chat. Fork of `sanila2007/YouTube_bot_telegram`, extended with per-user YouTube OAuth and a self-hosted systemd deployment.
+Telegram bot (Kurigram, a maintained Pyrogram fork imported as `pyrogram`) that downloads YouTube videos and playlists via `pytubefix` and sends them back to the chat. Fork of `sanila2007/YouTube_bot_telegram`, extended with per-user YouTube OAuth. Packaged as `ydtb` (`src/ydtb/`), released by shipmill as a git tag and a GHCR image. Where it is heading is in `docs/product.md`.
 
 ## Commands
 
 ```bash
 uv sync --frozen            # install dependencies, dev tools included (uv.lock is the source of truth)
-uv run bot.py               # run the bot (needs API_ID, API_HASH, BOT_TOKEN in the environment)
+uv run ydtb                 # run the bot (needs API_ID, API_HASH, BOT_TOKEN in the environment)
 uv run pytest               # tests in tests/; no network, no Telegram
 uv run ruff format --check . && uv run ruff check . && uv run mypy   # the other CI checks
 uv run test_download.py     # manual smoke script: OAuth + download of a hardcoded URL, no Telegram involved
 ```
 
-`test_download.py` is a standalone script, not a pytest test: pytest only collects `tests/`, and ruff skips the script. mypy checks every module, strictly only `plugins/streams.py`, `plugins/oauth.py` and `tests/` (the handlers inherited from upstream are not annotated); new modules should join the strict list. Tests replace the network through parameters (`probe=` in `select_from_streams`, `post=` in `OauthInnerTube`) or test subclasses, never by monkeypatching.
+`test_download.py` is a standalone script, not a pytest test: pytest only collects `tests/`, and ruff skips the script. mypy checks every module, strictly only `bot.py`, `plugins/streams.py`, `plugins/oauth.py` and `tests/` (the handlers inherited from upstream are not annotated); new modules should join the strict list. Tests replace the network through parameters (`probe=` in `select_from_streams`, `post=` in `OauthInnerTube`) or test subclasses, never by monkeypatching.
 
-Environment variables are read in `config.py`: `API_ID`, `API_HASH`, `BOT_TOKEN` (required), `WORKDIR` (default `./data`), `PROXY` (optional HTTPS proxy passed to pytubefix). Nothing loads `.env` automatically; export the variables or let systemd's `EnvironmentFile` do it.
+Paths below are relative to `src/ydtb/`. Environment variables are read in `config.py`: `API_ID`, `API_HASH`, `BOT_TOKEN` (required), `WORKDIR` (default `./data`), `PROXY` (optional HTTPS proxy passed to pytubefix). Nothing loads `.env` automatically; export the variables, pass them to `docker run`, or let systemd's `EnvironmentFile` do it.
 
-Python 3.14 is required (`pyproject.toml` and the deploy workflow). The original `pyrogram` package is unmaintained and fails to import on 3.14, which is why the bot depends on `kurigram`; do not add `pyrogram` back. Dependencies are managed in `pyproject.toml` + `uv.lock`. `pytubefix` is pinned to an exact version because `plugins/oauth.py` depends on its private internals; re-check that file when bumping it. `pytubefix` is pinned to a commit of the `romamo/pytubefix` fork for the nsig fix (branch conditions split across lines, player `b485e332`); the fix was merged upstream as JuanBindez/pytubefix#694 and released in 11.3.0, so switch back to a PyPI release from 11.3.0 on, re-checking `plugins/oauth.py`.
+Python 3.14 is required (`pyproject.toml`, CI and the `Dockerfile`). The original `pyrogram` package is unmaintained and fails to import on 3.14, which is why the bot depends on `kurigram`; do not add `pyrogram` back. Dependencies are managed in `pyproject.toml` + `uv.lock`. `pytubefix` is pinned to an exact version because `plugins/oauth.py` depends on its private internals; re-check that file when bumping it. `pytubefix` is pinned to a commit of the `romamo/pytubefix` fork for the nsig fix (branch conditions split across lines, player `b485e332`); the fix was merged upstream as JuanBindez/pytubefix#694 and released in 11.3.0, so switch back to a PyPI release from 11.3.0 on, re-checking `plugins/oauth.py`.
 
 ## Architecture
 
-`bot.py` creates a single Pyrogram `Client` with `plugins=dict(root="plugins")`. Pyrogram auto-imports every module in `plugins/` and registers its `@Client.on_message` / `@Client.on_callback_query` handlers, so adding a feature means adding a module there; nothing is wired up explicitly. The session file (`bot.session`) and downloaded videos live in `Config.WORKDIR`.
+`bot.main()` (the `ydtb` command) creates a single Pyrogram `Client` with `plugins=PLUGINS`. Kurigram imports the modules listed in `PLUGINS["include"]` from `ydtb.plugins` and registers their `@Client.on_message` / `@Client.on_callback_query` handlers. Kurigram's default, walking `root` as a folder relative to the cwd, does not work for an installed package, so a new handler module must be added to that list; `tests/test_package.py` fails when one is missing. The session file (`bot.session`) and downloaded videos live in `Config.WORKDIR`.
 
 ### Single video flow (`plugins/_yt_download.py`)
 
@@ -51,11 +51,13 @@ YouTube intermittently answers 403 for individual formats (in September 2026 the
 
 `/playlist_aud <link>` and any message matching `PLAYLIST_REGEX` download sequentially into `downloads/`. This path does not use OAuth, the proxy, or `WORKDIR`. A playlist URL containing `watch?v=` can match both the playlist and the single-video handlers.
 
-## CI and deployment
+## CI and releases
 
-`.github/workflows/ci.yml` runs ruff format, ruff lint, mypy and pytest on Python 3.14 for every pull request. The repository is public, so CI runs on GitHub-hosted runners: pull request code, forks included, never runs on the production host. Only the deploy job uses the self-hosted runner `ydtb_h1`, and only for pushes to `main`.
+`.github/workflows/ci.yml` runs on GitHub-hosted runners for every pull request and push to `main`: ruff format, ruff lint, mypy and pytest (`checks`), then `package`, which builds the wheel, imports every handler module from it outside the checkout, and builds the Docker image. shipmill's release workflow calls it with `ref` to check a release commit.
 
-`.github/workflows/deployment_main.yml` runs on every push to `main`: it first calls `ci.yml`, and only when that passes deploys on `ydtb_h1`: `uv sync --frozen`, rsync the checkout to `~/main/` (files under `~/main/data/` are protected from `--delete`), then restart the bot. The runner cannot call `systemctl restart`, but it runs as the service user, so the restart step sends `SIGTERM` to the service's `MainPID`, relies on `Restart=always` to start the new code, and fails the job if no new PID appears or the new process does not survive 15 seconds. The service is `systemd/ydtb.service`, which runs `uv run bot.py` from `/home/ydtb/main` with env from `/home/ydtb/.env` and `systemd/ydtb.ini`. Pushing to `main` is a production deploy.
+Releases follow `.github/shipmill.toml` (start in `dry-run`): the `stable` lane releases `main` after every batch of merges, its version bumped from the CHANGELOG headings, and `hotfix` releases from `release/X.Y` by hand. Each pull request adds its entry as a file in `changelog.d/` instead of editing `CHANGELOG.md`. A stable or hotfix release tags `vX.Y.Z`, opens a GitHub release and dispatches `.github/workflows/publish.yml`, which pushes `ghcr.io/romamo/ydtb:X.Y.Z` and `:latest` for linux/amd64 and linux/arm64. `uv tool install git+https://github.com/romamo/ydtb@vX.Y.Z` installs a release directly.
+
+This repository deploys nothing. Owners deploy a release from their own infrastructure; `systemd/` is a generic example. Agent sessions triage, fix and land here through the shipmill gate (`[agents]` and `[autonomy]` in the policy). Production incidents come in only anonymised (`docs/product.md` Q-7): an error class and a minimal reproduction, never chat ids, user names, users' video titles or host details.
 
 ## Notes
 

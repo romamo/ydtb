@@ -5,7 +5,7 @@ from pyrogram import Client, filters
 from pyrogram.errors.exceptions import MessageIdInvalid
 from pytubefix import Playlist, Stream, YouTube
 
-from plugins.streams import ANONYMOUS_CLIENT, DOWNLOAD_SLOTS, download, select_stream
+from ydtb.plugins.streams import ANONYMOUS_CLIENT, DOWNLOAD_SLOTS, download, select_stream
 
 
 def audio_only(video: YouTube) -> Stream | None:

@@ -7,7 +7,7 @@ from urllib.error import HTTPError
 
 import pytest
 
-from plugins.oauth import DEVICE_CODE_URL, TOKEN_URL, AuthorizationPending, DeviceCodeRejected, OauthInnerTube
+from ydtb.plugins.oauth import DEVICE_CODE_URL, TOKEN_URL, AuthorizationPending, DeviceCodeRejected, OauthInnerTube
 
 DEVICE_CODE = {
     'device_code': 'device-1',
