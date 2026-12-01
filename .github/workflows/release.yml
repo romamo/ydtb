@@ -61,6 +61,8 @@ jobs:
       version: ${{ needs.prepare.outputs.version }}
       sha: ${{ needs.prepare.outputs.sha }}
       base: ${{ needs.prepare.outputs.base }}
+      land-environment: shipmill-land
+    secrets: inherit # the land job reads SHIPMILL_LAND_KEY
     permissions:
       contents: write # main, release branches, tags, and releases
       actions: write # starts the lane's dispatch workflows
