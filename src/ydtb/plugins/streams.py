@@ -24,6 +24,9 @@ PREFERRED_RESOLUTION = '360p'
 # Seconds to wait for YouTube to answer the probe of one format
 PROBE_TIMEOUT = 30
 
+# Characters dropped from a title before it names a file: path separators on any system, and NUL
+PATH_SEPARATORS = str.maketrans('', '', '/\\\0')
+
 
 class NoAvailableStream(Exception):
     pass
@@ -146,6 +149,17 @@ def select_from_streams(streams: StreamQuery, watch_url: str, probe: Probe = is_
     raise NoAvailableStream(f"No downloadable stream for {watch_url}")
 
 
+def safe_filename(stream: Stream) -> str:
+    """The stream's default file name without path separators, so it names a file directly in its folder.
+
+    The separators are dropped, as pytubefix's own download drops '/': a title such as 'a/b' or '/../a'
+    would otherwise name a file in another folder. default_filename always ends with the extension,
+    so the result is never empty, '.' or '..'.
+    """
+    name: str = stream.default_filename
+    return name.translate(PATH_SEPARATORS)
+
+
 def download(selection: Selection, output_path: str, **kwargs: Any) -> str:
     """Download the selection into output_path and return the path of a file with video and audio."""
     if selection.audio is None:
@@ -154,7 +168,7 @@ def download(selection: Selection, output_path: str, **kwargs: Any) -> str:
 
     video_part = selection.video.download(output_path=output_path, filename_prefix='video_', **kwargs)
     audio_part = selection.audio.download(output_path=output_path, filename_prefix='audio_', **kwargs)
-    target = os.path.join(output_path, selection.video.default_filename)
+    target = os.path.join(output_path, safe_filename(selection.video))
     try:
         subprocess.run(
             [
