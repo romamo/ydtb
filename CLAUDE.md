@@ -16,7 +16,7 @@ uv run ruff format --check . && uv run ruff check . && uv run mypy   # the other
 uv run test_download.py     # manual smoke script: anonymous download of a hardcoded URL, no Telegram involved
 ```
 
-`test_download.py` is a standalone script, not a pytest test: pytest only collects `tests/`, and ruff skips the script. mypy checks every module, strictly only `bot.py`, `plugins/streams.py` and `tests/` (the handlers inherited from upstream are not annotated); new modules should join the strict list. Tests replace the network through parameters (`probe=` in `select_from_streams`, `open_youtube=` in `open_video`) or test subclasses, never by monkeypatching.
+`test_download.py` is a standalone script, not a pytest test: pytest only collects `tests/`, and ruff skips the script. mypy checks every module, strictly only `bot.py`, `download_log.py`, `plugins/streams.py` and `tests/` (the handlers inherited from upstream are not annotated); new modules should join the strict list. Tests replace the network through parameters (`probe=` in `select_from_streams`, `open_youtube=` in `open_video`) or test subclasses, never by monkeypatching.
 
 Paths below are relative to `src/ydtb/`. Environment variables are read in `config.py`: `API_ID`, `API_HASH`, `BOT_TOKEN` (required), `WORKDIR` (default `./data`), `PROXY` (optional HTTPS proxy passed to pytubefix). Nothing loads `.env` automatically; export the variables, pass them to `docker run`, or let systemd's `EnvironmentFile` do it.
 
@@ -28,7 +28,7 @@ Python 3.14 is required (`pyproject.toml`, CI and the `Dockerfile`). The origina
 
 ### Single video flow (`plugins/_yt_download.py`)
 
-1. `yt_download` fires on any message matching `yt_regex`
+1. `yt_download` fires on any message matching `yt_regex` and runs `deliver_video` inside `logged_download()` from `download_log.py`, which ends every download, successful or failed, in exactly one line on the `ydtb.download` logger: `download outcome=ok peak_rss_mb=<n>` (INFO) or `download outcome=failed error=<module.Class> peak_rss_mb=<n>` (ERROR). A failure caught at the handler's boundary is passed to `outcome.failed(e)`, then printed as a traceback and reported to the chat; an exception escaping the boundary counts as a failure too. The line carries the exception's qualified class name, never its message, and no chat id, user, link, video id or title (`docs/product.md` Q-7): keep it that way. `bot.configure_logging()` lets the `ydtb` loggers through from INFO while other libraries stay at WARNING
 2. `open_video` from `plugins/streams.py` fetches the player response without OAuth on `ANONYMOUS_CLIENT` (VISION_OS: ANDROID_VR URLs return 403 past the first kilobytes without a poToken), with pytubefix's client fallback disabled. Users are never asked to sign in: pytubefix forces the TV client for OAuth, and since October 2026 YouTube answers TV with "The page needs to be reloaded.", so a sign-in would change nothing. Earlier versions ran Google's device-code flow and kept tokens in `data/tokens/`; that folder is no longer read or written. `answer_old_sign_in_button` answers the **Continue** and **Reset** buttons of prompts those versions left in chats (callbacks `oauth_continue`, `oauth_reset`) with an alert to send the link again
 3. The stream is chosen by `select_stream` and fetched by `download` from `plugins/streams.py`, written to `client.workdir`, sent with `send_video`, then deleted
 
