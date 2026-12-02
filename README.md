@@ -11,7 +11,7 @@ You need a bot token from [@BotFather](https://t.me/BotFather) and an API ID and
 | `API_ID` | Telegram API ID |
 | `API_HASH` | Telegram API hash |
 | `BOT_TOKEN` | the bot's token |
-| `WORKDIR` | where the Telegram session is kept (default `./data`) |
+| `WORKDIR` | where the Telegram session and the videos being sent are kept (default `./data`) |
 | `PROXY` | optional HTTPS proxy URL for YouTube, such as `http://host:port`; credentials go before the host as in any proxy URL |
 
 The Telegram session is written to `data/` under the working directory, so keep that folder between runs and private. Earlier versions also kept users' YouTube tokens in `data/tokens/`; nothing reads them anymore, so that folder may be deleted.

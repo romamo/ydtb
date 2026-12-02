@@ -42,7 +42,7 @@ YouTube intermittently answers 403 for individual formats (in September 2026 the
 
 ### Playlists (`plugins/_yt_playlist.py`)
 
-`/playlist_aud <link>` and any message matching `PLAYLIST_REGEX` download sequentially into `downloads/`. This path does not use the proxy or `WORKDIR`. A playlist URL containing `watch?v=` can match both the playlist and the single-video handlers.
+`/playlist_aud <link>` and any message matching `PLAYLIST_REGEX` download sequentially into `client.workdir` (the folder `playlist_folder` returns), deleting each file once sent. This path does not use the proxy. A playlist URL containing `watch?v=` can match both the playlist and the single-video handlers.
 
 ## CI and releases
 
