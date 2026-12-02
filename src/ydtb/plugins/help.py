@@ -1,17 +1,15 @@
 from pyrogram import Client, filters
-from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-BUTTONS = InlineKeyboardMarkup([[InlineKeyboardButton("🔍Search YouTube", switch_inline_query_current_chat="")]])
+HELP_TEXT = (
+    "This bot downloads YouTube videos and playlists and sends them to you.\n\n"
+    "◉ Download a video - <i>send a link to a YouTube video; it comes at 360p, "
+    "or at the lowest resolution YouTube serves</i>\n"
+    "◉ Download the videos of a playlist - <i>send a link to a YouTube playlist</i>\n"
+    "◉ Download the audio of every video of a playlist\n"
+    "     /playlist_aud - link of the playlist"
+)
 
 
 @Client.on_message(filters.command("help") & filters.private)
 async def help(bot, message):
-    await message.reply(
-        "This bot can search for YouTube videos & download videos, playlists and more. Use below methods to do these\n\n"
-        "◉ Search for videos - <i>Use inline mode</i>\n"
-        "◉ Download videos - <i>Send any link of a Youtube video and select a quality</i>\n"
-        "◉ Download videos from playlist - <i>Send any link of a YouTube playlist</i>\n"
-        "◉ Download videos from playlist in audio format\n"
-        "     /playlist_aud - link of the playlist",
-        reply_markup=BUTTONS,
-    )
+    await message.reply(HELP_TEXT)
