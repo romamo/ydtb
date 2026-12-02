@@ -2,7 +2,6 @@ import asyncio
 import traceback
 
 from ydtb.config import Config
-from ydtb.plugins.oauth import OauthInnerTube
 from ydtb.plugins.streams import download, open_video, select_stream
 
 Config.PROXY = None  # e.g. 'http://host:port'
@@ -13,16 +12,7 @@ url = 'https://youtu.be/HEWudiLQam4'
 
 async def download_video_async(url):
     try:
-        token_file = 'data/tokens/145629422.json'
-        device_file = 'data/tokens/1d.json'
-
-        innertube = OauthInnerTube(use_oauth=True, token_file=token_file, device_file=device_file)
-        if not innertube.has_bearer_token():
-            print("Get oauth first")
-            response = innertube.request_bearer_token()
-            innertube.fetch_bearer_token()
-
-        youtube = open_video(url, token_file, proxies)
+        youtube = open_video(url, proxies)
         youtube.register_on_progress_callback(on_progress)
         # stream = youtube.streams.get_lowest_resolution()
         # video = stream.download(output_path=Config.WORKDIR, max_retries=10, timeout=300)
