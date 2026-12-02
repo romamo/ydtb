@@ -13,6 +13,11 @@ def audio_only(video: YouTube) -> Stream | None:
     return video.streams.get_audio_only()
 
 
+def playlist_folder(workdir: str | os.PathLike[str]) -> str:
+    """Folder a playlist's files are downloaded into before they are sent: the bot's workdir, as for single videos."""
+    return os.fspath(workdir)
+
+
 PLAYLIST_REGEX = r'(.*)youtube.com/(.*)[&|?]list=(?P<playlist>[^&]*)(.*)'
 
 
@@ -29,7 +34,7 @@ async def playlist_aud(bot, message):
     for f, audio in enumerate(p_aud.videos, start=1):
         stream = await asyncio.to_thread(audio_only, audio)
         async with DOWNLOAD_SLOTS:
-            PLAYLIST_AUD = await asyncio.to_thread(stream.download, output_path="downloads")
+            PLAYLIST_AUD = await asyncio.to_thread(stream.download, output_path=playlist_folder(bot.workdir))
         try:
             await bot.send_audio(
                 chat_id=chat_id,
@@ -67,7 +72,7 @@ async def playlist_down(bot, message):
     for video in p.videos:
         selection = await asyncio.to_thread(select_stream, video)
         async with DOWNLOAD_SLOTS:
-            PLAYLIST_VID = await asyncio.to_thread(download, selection, "downloads")
+            PLAYLIST_VID = await asyncio.to_thread(download, selection, playlist_folder(bot.workdir))
         try:
             await bot.send_video(chat_id=chat_id, video=PLAYLIST_VID, caption=p.title)
             os.remove(PLAYLIST_VID)
