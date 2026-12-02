@@ -37,7 +37,7 @@ Python 3.14 is required (`pyproject.toml`, CI and the `Dockerfile`). The origina
 
 Every blocking part of the download path (metadata fetch, format probing, the download and the `ffmpeg` merge) runs in a worker thread via `asyncio.to_thread`, so the bot keeps serving other chats while a video downloads, and `DOWNLOAD_SLOTS` in `plugins/streams.py` caps how many downloads run at once. Progress follows the same split: pytubefix calls `Progress.update` in the worker thread, which only writes a per-stream byte counter, while `report_progress` runs as a task on the loop, edits the message every `PROGRESS_INTERVAL` seconds and is cancelled when the download ends. Keep new network or download calls off the loop the same way; note that `youtube.streams` and `playlist.videos` fetch on attribute access, so they belong inside the threaded call, not in front of it.
 
-Large parts of this file are commented out (inline search via `youtubesearchpython`, quality selection buttons). The README and `/help` text still advertise search and quality selection, which are not functional.
+Large parts of this file are commented out (inline search via `youtubesearchpython`, quality selection buttons). `/help` (`HELP_TEXT` in `plugins/help.py`) and `/start` (`start_text` in `plugins/_start.py`) list only what works, and `tests/test_texts.py` keeps search and quality selection out of them.
 
 ### OAuth (`plugins/oauth.py`)
 
