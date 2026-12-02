@@ -11,3 +11,11 @@ entry that supersedes it, never by editing an old one.
 - Why: Keeps a GitHub token off the bot's host and the bot free of a reporting client; any collector can read a stable, machine-readable format without a pattern per field
 - Applies to: src/ydtb/bot.py, src/ydtb/download_log.py, logging, production error reports
 - Enforced by: tests of the log format (S-001); review
+
+## D-2: The production log collector lives in Cloudfall
+
+- Decided: 2026-12-02, in romamo/ydtb#32
+- Rule: The collector D-1 left open is Cloudfall's: a generic log rule over Loki and a github-issue receiver the application declares (cloudfall-dev/cloudfall#646, #650). The bot runs on a Cloudfall-managed host, and the owner's deploy repository declares the rule and the receiver. This repository holds no collector code; its part stays the log format spec 001 fixes
+- Why: A generic Cloudfall feature serves every product it hosts, and keeps the issue-filing token and the log reading with the platform that already runs the service
+- Applies to: production error reports, logging, deploy
+- Enforced by: review
