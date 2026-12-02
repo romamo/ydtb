@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-02
+
+### Added
+
+- Every single-video download ends in one journal line on the `ydtb.download` logger, `download outcome=ok peak_rss_mb=<n>` or `download outcome=failed error=<module.Class> peak_rss_mb=<n>`, naming no chat, user, link or video; the bot's own INFO lines now reach the journal, and log lines carry their level and logger name (#15)
+
+### Changed
+
+- Playlist downloads go into `WORKDIR` (default `./data`), as single videos do, instead of `downloads/` under the working directory; a leftover `downloads/` folder can be deleted (#16)
+- Users are no longer asked to sign in with Google before a download: since October 2026 YouTube rejects the signed-in client, so the sign-in changed nothing, and every video is now fetched anonymously at once. A Continue or Reset button left in an old sign-in prompt answers that no sign-in is needed. Owners may delete `data/tokens/`, which is no longer read or written (#18)
+
+### Fixed
+
+- `/help` and `/start` list only what works (a video link, a playlist link and `/playlist_aud`) and no longer promise search or quality selection or show a Search YouTube button that nothing answered (#17)
+
 ## [0.2.1] - 2026-12-01
 
 ### Fixed
@@ -35,7 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The bot as published: single videos and playlists downloaded from YouTube and sent back to the chat, with per-user YouTube sign-in through Google's device flow
 
-[Unreleased]: https://github.com/romamo/ydtb/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/romamo/ydtb/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/romamo/ydtb/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/romamo/ydtb/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/romamo/ydtb/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/romamo/ydtb/releases/tag/v0.1.0
