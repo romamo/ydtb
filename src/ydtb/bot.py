@@ -23,8 +23,19 @@ class SkipUploadThrottle(logging.Filter):
         return "seconds before continuing" not in str(record.msg)
 
 
-def main() -> None:
+def configure_logging() -> None:
+    """Write warnings of every library to stderr (the journal), and the bot's own lines from INFO on.
+
+    Without a handler only Python's last resort wrote, from WARNING on, so the INFO line that ends a
+    successful download never reached the journal. Kurigram's INFO chatter stays out.
+    """
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    logging.getLogger("ydtb").setLevel(logging.INFO)
     logging.getLogger("pyrogram.session.session").addFilter(SkipUploadThrottle())
+
+
+def main() -> None:
+    configure_logging()
     # The session file lives in WORKDIR, and SQLite does not create its folder
     os.makedirs(Config.WORKDIR, exist_ok=True)
     bot = Client(
