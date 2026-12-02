@@ -6,83 +6,96 @@ serves: G-1
 ## Problem
 
 G-1 asks that a YouTube error found in production goes from issue to release with no person
-in the session. Today a failed download leaves only a traceback in the owner's journal, so
+in the session. Today a failed download leaves a raw traceback in the owner's journal next to
+the outcome line from #15 (`download outcome=failed error=<module.Class> peak_rss_mb=<n>`), so
 someone has to read it, strip out what is private and write the issue by hand (#19, item W-2
-of the accepted plan #11). #15 (W-1) gives every download one outcome line with a stable
-error class; this spec turns a failure's class into an issue in this repository, written by
-the bot itself, without a person and without anything private in it (Q-7).
+of the accepted plan #11).
 
-Anything the bot files is read by agents as an issue from the owner of the token, so its text
-must come from the bot's code alone, never from what a user or YouTube supplied: an exception
-message can carry a video title or a link, and a title is text an outsider controls.
+The bot does not file the issue itself (D-1): a log collector outside the bot reads the
+journal and files it. That collector needs every line in a format it can parse without a
+pattern per field, and a failure's line has to carry everything a report holds, so the
+collector never reads the raw traceback, whose message may hold a link or a title (Q-7). This
+spec sets that format; where the collector lives is decided separately.
 
 ## Behaviour
 
-Reporting is off unless the owner turns it on with two environment variables, read in
-`src/ydtb/config.py` with the others:
+**Every line is one JSON object.** `configure_logging` in `src/ydtb/bot.py` installs a
+formatter, written with the standard library's `logging` and `json` (no new dependency, G-3),
+that writes each log record to stderr as one JSON object on one line, for the bot's own
+loggers and every library's alike. Which records come through stays as today: the `ydtb`
+loggers from INFO, every other logger from WARNING, and Kurigram's upload-throttle wait
+filtered out. Every object has:
 
-| Variable | Meaning |
+| Key | Value |
 |---|---|
-| `REPORT_REPO` | the repository reports go to, as `owner/name` |
-| `REPORT_TOKEN` | a GitHub token allowed to read and create issues there (a fine-grained token with Issues: read and write on that repository alone) |
+| `ts` | the record's time in UTC, ISO 8601 with milliseconds, such as `2026-12-02T09:17:00.123Z` |
+| `level` | the level name, such as `INFO` or `WARNING` |
+| `logger` | the logger's name, such as `ydtb.download` or `pyrogram.session.session` |
 
-Setting one without the other stops the bot at start with an error naming the missing one;
-a `REPORT_REPO` that isn't `owner/name` stops it too.
+A record the bot writes as an event adds `event` and that event's fields; any other record
+adds `message`, its formatted message. A record with exception information adds `error` and
+`frames` (below) and never the exception's text.
 
-When reporting is on, a single-video download that ends with `outcome=failed` (the outcome
-line from #15, written in `src/ydtb/plugins/_yt_download.py`) hands its exception to a new
-module, `src/ydtb/failure_report.py`, which runs in a worker thread off the event loop:
+**The start event.** When the bot starts, `ydtb.bot` writes one INFO line with
+`"event": "start"` and `versions`, an object with the installed versions of `ydtb`,
+`pytubefix`, `kurigram` and `python`.
 
-1. It builds the error class, `module.Class` exactly as the outcome line names it
-2. It skips the report when this process already filed or found one for that class since it
-   started
-3. It searches `REPORT_REPO` for an open issue titled `Production error: <module.Class>`; when
-   one exists, it files nothing
-4. Otherwise it creates one issue with that title, through the GitHub REST API with the
-   standard library's `urllib` (no new dependency, G-3, Q-4)
+**The download outcome event.** Every single-video download ends in exactly one line on
+`ydtb.download`, as `logged_download` in `src/ydtb/download_log.py` guarantees today, now with
+`"event": "download"`:
 
-The issue body is built by the bot's code from these parts only:
+| Key | On success | On failure |
+|---|---|---|
+| `level` | `INFO` | `ERROR` |
+| `outcome` | `ok` | `failed` |
+| `peak_rss_mb` | the process's peak RSS in whole MiB | the same |
+| `error` | absent | the exception's qualified class, `module.Class` |
+| `frames` | absent | the exception's traceback, outermost first, each frame an object `{"file", "line", "function"}` |
 
-- A first line `<!-- ydtb:production-error <module.Class> -->`
-- The error class
-- The traceback as frames, each `<path>:<line> in <function>`, where `<path>` is relative to
-  the package the file belongs to (`ydtb/plugins/streams.py`, `pytubefix/__main__.py`), and a
-  frame of a file outside any installed package is shown by its module name alone, so no
-  absolute path, user name or host directory appears
-- The versions of `ydtb`, `pytubefix`, `kurigram` and Python
+A frame's `file` is the path relative to the `sys.path` entry that holds it, so the
+package's own name leads (`ydtb/plugins/streams.py`, `pytubefix/__main__.py`), and a file
+under no `sys.path` entry is given by its module name alone: no absolute path, user name or
+host directory appears.
 
-It never carries the exception's message, a chat id, a user name, the link, the video id or
-the title. A failure to report (an HTTP error, a timeout, a refused token) writes one log line
-on the `ydtb.report` logger, `report outcome=failed error=<module.Class>`, naming the reporting
-error's class, and changes nothing the user sees: they get the same error message in the chat
-as without reporting. A filed report writes `report outcome=filed issue=<number>`, and a
-skipped one `report outcome=skipped reason=<seen|open>`.
+`yt_download` in `src/ydtb/plugins/_yt_download.py` no longer calls
+`traceback.print_exception`: the outcome line's `error` and `frames` take the traceback's
+place in the journal. The user still gets the same error message in the chat.
 
-The README's table of variables lists the two new ones.
+**The format is a contract.** The README documents the keys above, and a change to a key or
+an event is a contract change (the design gate). The collector reads only the `start` and
+`download` events, never a `message`.
+
+**What the collector does with it.** The collector is not built in this repository, but the
+maintainer settled what it files (#29): one issue titled `Production error: <module.Class>`,
+whose body holds the error class, the frames and the versions, and nothing a user or YouTube
+supplied (no exception message, link, video id or title); at most one open issue per error
+class, checked by its title, and one per class per collector process, so a burst of the same
+failure files one issue and a repeat while it is open files nothing. The log carries all of
+it and nothing else.
 
 ## Acceptance criteria
 
-- S-001-1: With `REPORT_REPO` and `REPORT_TOKEN` unset, a failed download makes no request to GitHub
-- S-001-2: The bot refuses to start, naming the missing variable, when only one of `REPORT_REPO` and `REPORT_TOKEN` is set, and names `REPORT_REPO` when it isn't `owner/name`
-- S-001-3: With both set, a failed download whose error class has no open report creates one issue in `REPORT_REPO` titled `Production error: <module.Class>`, its body's first line `<!-- ydtb:production-error <module.Class> -->`
-- S-001-4: A report's body holds the error class, the frames as `<package-relative path>:<line> in <function>`, and the versions of ydtb, pytubefix, kurigram and Python; for a failure whose message, chat id, link, video id and title each carry a known string, none of those strings and no absolute path appears in the title or the body
-- S-001-5: A failure whose class already has an open issue titled `Production error: <module.Class>` in `REPORT_REPO` creates no issue
-- S-001-6: Two failures of the same class in one process create at most one issue, even when the search does not yet list the first
-- S-001-7: When the GitHub request fails, the bot writes `report outcome=failed error=<module.Class>` on `ydtb.report`, and the user receives the same chat message as with reporting off
-- S-001-8: A successful download makes no request to GitHub
-- S-001-9: The report runs in a worker thread, not on the event loop
+- S-001-1: Every record that reaches stderr through `logging` is exactly one line that parses as a JSON object with `ts` (UTC, ISO 8601 with milliseconds, ending `Z`), `level` and `logger`, including a message that contains a newline
+- S-001-2: At start the bot writes one line with `"event": "start"`, `"logger": "ydtb.bot"`, and `versions` holding the installed versions of `ydtb`, `pytubefix`, `kurigram` and `python`
+- S-001-3: A successful download writes exactly one `ydtb.download` line, with `"event": "download"`, `"level": "INFO"`, `"outcome": "ok"`, an integer `peak_rss_mb`, and no `error` or `frames` key
+- S-001-4: A failed download writes exactly one `ydtb.download` line, with `"event": "download"`, `"level": "ERROR"`, `"outcome": "failed"`, `error` the exception's `module.Class`, an integer `peak_rss_mb`, and `frames` a list of `{"file", "line", "function"}` objects for the exception's traceback, outermost first
+- S-001-5: Each frame's `file` is relative to the `sys.path` entry that holds it (`ydtb/...` for the bot's own code), and a file under no `sys.path` entry is given by its module name
+- S-001-6: For a failure whose message, chat id, link, video id and title each carry a known string, nothing the download writes to stderr contains any of those strings or an absolute path, and no raw traceback is written
+- S-001-7: A library's warning reaches stderr as a JSON line with its `logger` and its text under `message`; a record logged with exception information carries `error` and `frames` and not the exception's text
+- S-001-8: Kurigram's INFO lines and its upload-throttle wait still don't reach stderr
+- S-001-9: On a failed download the user receives the same chat message as before this change
 - S-001-10: `[project] dependencies` in `pyproject.toml` gains no entry
 
 ## Out of scope
 
+- The collector itself and where it runs: decided separately (D-1); #19 stays open until it files the issues
 - Playlist downloads: they write no outcome line yet, so they report nothing; a later item can add both
+- The frames of an exception's cause or context (`__cause__`, `__context__`): only the exception's own traceback is logged
 - Counting repeats on an open report, reopening a closed one, or closing reports: the issue's own triage does that
-- Reading the journal from the owner's deploy repository: the bot reports itself, so the deploy repository only needs the two variables
-- Rate limits beyond one issue per class per process and per open issue
 
 ## Decisions relied on
 
-- none
+- D-1
 
 ## Issues
 
