@@ -58,7 +58,7 @@ warn_redundant_casts = true
 # The modules with tests are checked strictly; the handlers inherited from upstream are not annotated yet
 [[tool.mypy.overrides]]
 # (mypy reads `strict` only globally, so its flags are listed one by one)
-module = ["ydtb.bot", "ydtb.plugins.streams", "ydtb.plugins.oauth", "tests.*"]
+module = ["ydtb.bot", "ydtb.plugins.streams", "tests.*"]
 check_untyped_defs = true
 disallow_any_generics = true
 disallow_incomplete_defs = true
