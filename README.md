@@ -1,6 +1,6 @@
 # ydtb
 
-A minimalist Telegram bot that downloads YouTube videos and playlists and sends them back to the chat. Each user can sign in to their own YouTube account through Google's device flow.
+A minimalist Telegram bot that downloads YouTube videos and playlists and sends them back to the chat. Nobody has to sign in: a link is answered with the video.
 
 ## Run it
 
@@ -14,7 +14,7 @@ You need a bot token from [@BotFather](https://t.me/BotFather) and an API ID and
 | `WORKDIR` | where the Telegram session is kept (default `./data`) |
 | `PROXY` | optional HTTPS proxy URL for YouTube, such as `http://host:port`; credentials go before the host as in any proxy URL |
 
-The Telegram session and users' YouTube tokens are written to `data/` under the working directory, so keep that folder between runs and private.
+The Telegram session is written to `data/` under the working directory, so keep that folder between runs and private. Earlier versions also kept users' YouTube tokens in `data/tokens/`; nothing reads them anymore, so that folder may be deleted.
 
 ### With Docker
 
@@ -38,7 +38,7 @@ To run it as a service, see [systemd/README.md](systemd/README.md).
 
 ## Use it
 
-- Send a YouTube link: the bot asks you to sign in to YouTube once, then sends the video (360p when YouTube serves it)
+- Send a YouTube link: the bot sends the video (360p when YouTube serves it)
 - Send a playlist link: the bot sends every video of the playlist
 - `/playlist_aud <link>`: the bot sends every video of the playlist as audio
 

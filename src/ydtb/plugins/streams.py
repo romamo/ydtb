@@ -9,13 +9,12 @@ from urllib.request import urlopen
 
 from imageio_ffmpeg import get_ffmpeg_exe
 from pytubefix import Stream, StreamQuery, YouTube
-from pytubefix.innertube import CLIENT_UNAVAILABLE_REASONS
 
 # Downloads run in worker threads, so several can overlap; cap how many share the disk and the bandwidth
 DOWNLOAD_SLOTS = asyncio.Semaphore(3)
 
-# Used when YouTube refuses the TV client, the only one that accepts OAuth. ANDROID_VR stream URLs
-# answer 403 past the first kilobytes without a poToken, and MWEB needs node to generate one
+# The client every single video is opened on. ANDROID_VR stream URLs answer 403 past the first
+# kilobytes without a poToken, and MWEB needs node to generate one
 ANONYMOUS_CLIENT = 'VISION_OS'
 
 # Resolution downloaded when YouTube serves it; otherwise the lowest served one is used
@@ -70,21 +69,15 @@ class Progress:
         return sum(self._done.values()) / self._total
 
 
-def open_video(url: str, token_file: str, proxies: dict[str, str] | None) -> YouTube:
-    """Fetch the player response, with the user's OAuth token when YouTube accepts it.
+def open_video(url: str, proxies: dict[str, str] | None, open_youtube: Callable[..., YouTube] = YouTube) -> YouTube:
+    """Fetch the player response on ANONYMOUS_CLIENT, without OAuth.
 
     pytubefix forces the TV client for OAuth, and since October 2026 YouTube answers it with
-    "The page needs to be reloaded." for every video. Its own fallback then sends the token to IOS,
-    which rejects it with 400, so the fallback is disabled and the video is reopened without OAuth.
+    "The page needs to be reloaded." for every video, so a user's sign-in would change nothing.
+    pytubefix's own client fallback is disabled, so the video is served by ANONYMOUS_CLIENT or not at all.
     Blocks on the network: call it in a worker thread.
     """
-    youtube = YouTube(url, proxies=proxies, use_oauth=True, allow_oauth_cache=True, token_file=token_file)
-    youtube.fallback_clients = []
-    status = youtube.vid_info['playabilityStatus']
-    if status['status'] != 'UNPLAYABLE' or status.get('reason') not in CLIENT_UNAVAILABLE_REASONS:
-        return youtube
-
-    youtube = YouTube(url, client=ANONYMOUS_CLIENT, proxies=proxies)
+    youtube = open_youtube(url, client=ANONYMOUS_CLIENT, proxies=proxies)
     youtube.fallback_clients = []
     _ = youtube.vid_info
     return youtube
