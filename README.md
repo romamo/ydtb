@@ -42,6 +42,33 @@ To run it as a service, see [systemd/README.md](systemd/README.md).
 - Send a playlist link: the bot sends every video of the playlist
 - `/playlist_aud <link>`: the bot sends every video of the playlist as audio
 
+## Logs
+
+The bot writes its log to stderr (the journal under systemd or Docker), one JSON object per line. The keys below are a contract: a log collector may read them to report production failures, so changing a key or an event is a breaking change. The `start` and `download` events name no chat, user, link, video or title, no line logged with an exception carries the exception's text, and no frame gives an absolute path. A library's own `message` is written as the library wrote it, so a collector reads only the events.
+
+Every line has:
+
+| Key | Value |
+|---|---|
+| `ts` | the time in UTC, ISO 8601 with milliseconds, such as `2026-12-02T09:17:00.123Z` |
+| `level` | `INFO`, `WARNING`, `ERROR`, ... |
+| `logger` | the logger's name, such as `ydtb.download` or `pyrogram.session.session` |
+
+A line the bot writes as an event adds `event` and its fields; any other line adds `message`. A line logged with an exception adds `error`, the exception's qualified class (`module.Class`), and `frames`, its traceback outermost first, each frame `{"file", "line", "function"}` with `file` relative to the `sys.path` entry holding it (`ydtb/plugins/streams.py`), or the module's name for a file under none.
+
+| Event | Logger | Fields |
+|---|---|---|
+| `start` | `ydtb.bot` | `versions`: the installed `ydtb`, `pytubefix`, `kurigram` and `python` versions |
+| `download` | `ydtb.download` | `outcome`: `ok` (level `INFO`) or `failed` (level `ERROR`, with `error` and `frames`); `peak_rss_mb`: the process's peak memory in whole MiB |
+
+Every single-video download ends in exactly one `download` line:
+
+```json
+{"ts": "2026-12-02T09:17:00.123Z", "level": "ERROR", "logger": "ydtb.download", "event": "download", "outcome": "failed", "peak_rss_mb": 112, "error": "pytubefix.exceptions.VideoUnavailable", "frames": [{"file": "ydtb/plugins/_yt_download.py", "line": 142, "function": "yt_download"}]}
+```
+
+The bot's own loggers (`ydtb.*`) write from INFO on, every library from WARNING on; Kurigram's wait between the parts of a large upload is left out.
+
 ## Develop
 
 ```bash
