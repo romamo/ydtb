@@ -100,3 +100,7 @@ retry_hours = 24
 notify = true
 remind_hours = 4
 max_wait_minutes = 15
+
+# One repository, one product: ydtb's direction is all in its own docs/product.md (Roman, 2026-12-01)
+[product]
+standalone = true
