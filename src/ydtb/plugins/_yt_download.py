@@ -9,6 +9,7 @@ from pyrogram.types import ReplyParameters
 
 # from youtubesearchpython import VideosSearch
 from ydtb.config import Config
+from ydtb.download_log import logged_download
 from ydtb.plugins.streams import DOWNLOAD_SLOTS, Progress, download, open_video, select_stream
 
 ssl._create_default_https_context = ssl._create_unverified_context  # type: ignore[assignment]
@@ -135,60 +136,64 @@ async def answer_old_sign_in_button(client, callback_query):
 
 @Client.on_message(filters.regex(yt_regex))
 async def yt_download(client: Client, message):
-    # global chat_id
-    # chat_id = message.chat.id
-    # global link
-
     reply = ReplyParameters(message_id=message.id)
-    try:
-        proxies = {"https": Config.PROXY} if Config.PROXY else None
+    # Every download ends in one journal line with its outcome, whichever way it leaves
+    with logged_download() as outcome:
+        try:
+            await deliver_video(client, message, reply)
+        except Exception as e:  # noqa: BLE001  # the handler's boundary: every failure is reported to the chat
+            outcome.failed(e)
+            traceback.print_exception(e)
+            await client.send_message(message.chat.id, f"Error occurred!!\n<i>{e}</i>", reply_parameters=reply)
 
-        # dur = VideosSearch(youtube.watch_url, limit=1).result()
-        # _duration = dur["result"][0]["duration"]
-        # reply_markup = QUALITY_BUTTONS
-        # await client.send_message(message.chat.id, f"Select your preferred format\n\nDuration: {str(_duration)}",
-        #                        reply_markup=reply_markup)
-        m = await client.send_message(message.chat.id, "Starting...", reply_parameters=reply)
-        if m is None:
-            raise RuntimeError("Telegram did not return the sent message")
 
-        # Fetching the metadata and probing the formats waits on the network, just like the download
-        youtube = await asyncio.to_thread(open_video, message.text, proxies)
-        selection = await asyncio.to_thread(select_stream, youtube)
-        # The title may come from a second request, so it is read off the loop too
-        title = await asyncio.to_thread(lambda: youtube.title)
-        stream = selection.video
-        label = f"Downloading {stream.width}x{stream.height} {int(selection.filesize_mb)}M..."
-        await m.edit_text(label)
+async def deliver_video(client: Client, message, reply):
+    """Download the video the message links to and send it back to the chat."""
+    proxies = {"https": Config.PROXY} if Config.PROXY else None
 
-        # if proxies:
-        #     # Remove proxy while downloading
-        #     proxy_support = request.ProxyHandler()
-        #     opener = request.build_opener(proxy_support)
-        #     request.install_opener(opener)
+    # dur = VideosSearch(youtube.watch_url, limit=1).result()
+    # _duration = dur["result"][0]["duration"]
+    # reply_markup = QUALITY_BUTTONS
+    # await client.send_message(message.chat.id, f"Select your preferred format\n\nDuration: {str(_duration)}",
+    #                        reply_markup=reply_markup)
+    m = await client.send_message(message.chat.id, "Starting...", reply_parameters=reply)
+    if m is None:
+        raise RuntimeError("Telegram did not return the sent message")
 
-        progress = Progress(selection)
-        youtube.register_on_progress_callback(progress.update)
-        async with DOWNLOAD_SLOTS:
-            reporter = asyncio.create_task(report_progress(m, label, progress))
-            try:
-                video = await asyncio.to_thread(download, selection, str(client.workdir), max_retries=10, timeout=300)
-            finally:
-                reporter.cancel()
+    # Fetching the metadata and probing the formats waits on the network, just like the download
+    youtube = await asyncio.to_thread(open_video, message.text, proxies)
+    selection = await asyncio.to_thread(select_stream, youtube)
+    # The title may come from a second request, so it is read off the loop too
+    title = await asyncio.to_thread(lambda: youtube.title)
+    stream = selection.video
+    label = f"Downloading {stream.width}x{stream.height} {int(selection.filesize_mb)}M..."
+    await m.edit_text(label)
 
-        # m = await CallbackQuery.edit_message_text(
-        #     "Downloading..."
-        # )
-        await m.edit_text("Sending ...")
+    # if proxies:
+    #     # Remove proxy while downloading
+    #     proxy_support = request.ProxyHandler()
+    #     opener = request.build_opener(proxy_support)
+    #     request.install_opener(opener)
 
-        await client.send_video(
-            message.chat.id, video, caption=title, reply_parameters=reply, width=stream.width, height=stream.height
-        )
-        os.remove(video)
-        await m.delete()
-    except Exception as e:  # noqa: BLE001  # the handler's boundary: every failure is reported to the chat
-        traceback.print_exception(e)
-        await client.send_message(message.chat.id, f"Error occurred!!\n<i>{e}</i>", reply_parameters=reply)
+    progress = Progress(selection)
+    youtube.register_on_progress_callback(progress.update)
+    async with DOWNLOAD_SLOTS:
+        reporter = asyncio.create_task(report_progress(m, label, progress))
+        try:
+            video = await asyncio.to_thread(download, selection, str(client.workdir), max_retries=10, timeout=300)
+        finally:
+            reporter.cancel()
+
+    # m = await CallbackQuery.edit_message_text(
+    #     "Downloading..."
+    # )
+    await m.edit_text("Sending ...")
+
+    await client.send_video(
+        message.chat.id, video, caption=title, reply_parameters=reply, width=stream.width, height=stream.height
+    )
+    os.remove(video)
+    await m.delete()
 
 
 # @Client.on_callback_query()
