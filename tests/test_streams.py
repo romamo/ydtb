@@ -12,9 +12,47 @@ from imageio_ffmpeg import get_ffmpeg_exe
 from pytubefix import Stream, StreamQuery
 from pytubefix.monostate import Monostate
 
-from ydtb.plugins.streams import NoAvailableStream, Selection, download, is_available, select_from_streams
+from ydtb.plugins.streams import (
+    ANONYMOUS_CLIENT,
+    NoAvailableStream,
+    Selection,
+    download,
+    is_available,
+    open_video,
+    select_from_streams,
+)
 
 WATCH_URL = 'https://www.youtube.com/watch?v=test'
+
+
+class OpenedVideo:
+    """Stands in for pytubefix's YouTube: records how it was built and whether the player response was fetched."""
+
+    def __init__(self, url: str, **kwargs: Any) -> None:
+        self.url = url
+        self.kwargs = kwargs
+        self.fallback_clients = ['IOS']
+        self.fetched = False
+
+    @property
+    def vid_info(self) -> dict[str, Any]:
+        self.fetched = True
+        return {'playabilityStatus': {'status': 'OK'}}
+
+
+def test_a_video_is_opened_on_the_anonymous_client_without_a_token() -> None:
+    proxies = {'https': 'http://proxy.invalid:3128'}
+
+    youtube = open_video(WATCH_URL, proxies, open_youtube=OpenedVideo)
+
+    assert isinstance(youtube, OpenedVideo)
+    assert youtube.url == WATCH_URL
+    # No use_oauth, no token file: the user is never asked to sign in
+    assert youtube.kwargs == {'client': ANONYMOUS_CLIENT, 'proxies': proxies}
+    assert youtube.fallback_clients == []
+    # The player response is fetched here, in the caller's worker thread
+    assert youtube.fetched
+
 
 # itag: (mimeType, width, height); the resolution of each itag comes from pytubefix's own table
 FORMATS = {
