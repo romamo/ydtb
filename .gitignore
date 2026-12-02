@@ -213,7 +213,7 @@ dmypy.json
 # Cython debug symbols
 cython_debug/
 
-# Bot session and per-user OAuth tokens
+# Bot session and the videos being sent
 /data/
 
 # Scratch files

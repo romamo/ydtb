@@ -54,7 +54,7 @@ This repository deploys nothing. Owners deploy a release from their own infrastr
 
 ## Notes
 
-- `data/` holds the Pyrogram session (and, on servers that ran earlier versions, users' unused Google OAuth tokens) and is gitignored; only the already tracked `data/tokens/.empty` placeholder belongs in git
+- `data/` holds the Pyrogram session (and, on servers that ran versions before 0.3.0, unused token files) and is gitignored as a whole; nothing under it belongs in git
 - `bot.py` filters one Kurigram warning out of the journal: the flood wait it sits out for every part of a
   large upload. Real session errors and retries still come through
 - `_yt_download.py` disables HTTPS certificate verification globally via `ssl._create_default_https_context`
