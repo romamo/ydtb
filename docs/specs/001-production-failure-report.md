@@ -111,7 +111,7 @@ All in `tests/test_journal.py`:
 - S-001-4: `test_s001_4_a_failed_download_writes_one_failed_event_with_its_frames`, `test_s001_4_the_handlers_failure_frames_run_from_the_handler_to_the_raise`
 - S-001-5: `test_s001_5_the_bots_own_frames_are_relative_to_its_package_root`, `test_s001_5_a_file_takes_the_longest_sys_path_entry_holding_it`, `test_s001_5_a_file_under_no_sys_path_entry_is_given_by_its_module`
 - S-001-6: `test_s001_6_a_failed_download_writes_nothing_private_to_stderr`
-- S-001-7: `test_s001_7_a_library_warning_keeps_its_logger_and_text`, `test_s001_7_a_library_exception_carries_error_and_frames_and_not_its_text`
+- S-001-7: `test_s001_7_a_library_warning_keeps_its_logger_and_text`, `test_s001_7_a_library_exception_carries_error_and_frames_and_not_its_text`, `test_s001_7_a_message_quoting_the_exceptions_repr_leaves_out_its_text`
 - S-001-8: `test_s001_8_kurigram_info_and_the_upload_throttle_wait_stay_out`
 - S-001-9: `test_s001_9_the_user_gets_the_same_error_message`
 - S-001-10: `test_s001_10_no_runtime_dependency_is_added`

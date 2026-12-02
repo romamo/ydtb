@@ -298,6 +298,21 @@ def test_s001_7_a_library_exception_carries_error_and_frames_and_not_its_text(jo
     assert LINK not in text
 
 
+def test_s001_7_a_message_quoting_the_exceptions_repr_leaves_out_its_text(journal: io.StringIO) -> None:
+    # asyncio's "Task exception was never retrieved" quotes the exception's repr, which escapes a newline
+    # or a quote, so the plain text is not a substring of the message while the link and title still are
+    try:
+        raise Broken(f'{TITLE} "it\'s"\n{LINK}')
+    except Broken as e:
+        logging.getLogger('asyncio').error('Task exception was never retrieved\nexception=%r', e, exc_info=True)
+
+    text = journal.getvalue()
+    [line] = lines(text)
+    assert line['error'] == 'tests.test_journal.Broken'
+    assert TITLE not in text
+    assert VIDEO_ID not in text
+
+
 def test_s001_8_kurigram_info_and_the_upload_throttle_wait_stay_out(journal: io.StringIO) -> None:
     session = logging.getLogger('pyrogram.session.session')
     session.info('Session started')

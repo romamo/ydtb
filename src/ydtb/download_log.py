@@ -90,9 +90,10 @@ class JsonFormatter(logging.Formatter):
             line.update(fields)
         else:
             message = record.getMessage()
-            # `log.exception(e)` makes the exception's text the message; it may hold a link or a title
-            text = str(error) if error is not None else ""
-            if not text or text not in message:
+            # `log.exception(e)` makes the exception's text the message, and asyncio quotes its repr, whose
+            # escapes hide the plain text; either may hold a link or a title
+            texts = (str(error), repr(error)) if error is not None else ()
+            if not any(text and text in message for text in texts):
                 line["message"] = message
         if error is not None:
             line["error"] = error_class(error)
