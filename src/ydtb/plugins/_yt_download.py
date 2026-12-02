@@ -1,7 +1,6 @@
 import asyncio
 import os
 import ssl
-import traceback
 
 from pyrogram import Client, filters
 from pyrogram.errors import FloodWait, MessageIdInvalid, MessageNotModified
@@ -137,13 +136,13 @@ async def answer_old_sign_in_button(client, callback_query):
 @Client.on_message(filters.regex(yt_regex))
 async def yt_download(client: Client, message):
     reply = ReplyParameters(message_id=message.id)
-    # Every download ends in one journal line with its outcome, whichever way it leaves
+    # Every download ends in one journal line with its outcome, whichever way it leaves; the line's
+    # `error` and `frames` stand in for the traceback, whose message may hold a link or a title
     with logged_download() as outcome:
         try:
             await deliver_video(client, message, reply)
         except Exception as e:  # noqa: BLE001  # the handler's boundary: every failure is reported to the chat
             outcome.failed(e)
-            traceback.print_exception(e)
             await client.send_message(message.chat.id, f"Error occurred!!\n<i>{e}</i>", reply_parameters=reply)
 
 
