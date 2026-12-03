@@ -80,7 +80,7 @@ it and nothing else.
 - S-001-3: A successful download writes exactly one `ydtb.download` line, with `"event": "download"`, `"level": "INFO"`, `"outcome": "ok"`, an integer `peak_rss_mb`, and no `error` or `frames` key
 - S-001-4: A failed download writes exactly one `ydtb.download` line, with `"event": "download"`, `"level": "ERROR"`, `"outcome": "failed"`, `error` the exception's `module.Class`, an integer `peak_rss_mb`, and `frames` a list of `{"file", "line", "function"}` objects for the exception's traceback, outermost first
 - S-001-5: Each frame's `file` is relative to the `sys.path` entry that holds it (`ydtb/...` for the bot's own code), and a file under no `sys.path` entry is given by its module name
-- S-001-6: For a failure whose message, chat id, link, video id and title each carry a known string, nothing the download writes to stderr contains any of those strings or an absolute path, and no raw traceback is written
+- S-001-6: For a failure whose message, chat id, link, video id and title each carry a known string, no `start` or `download` event contains any of those strings or an absolute path, and no raw traceback is written; a library's own warning keeps its text under `message` (S-001-7, D-3)
 - S-001-7: A library's warning reaches stderr as a JSON line with its `logger` and its text under `message`; a record logged with exception information carries `error` and `frames` and not the exception's text
 - S-001-8: Kurigram's INFO lines and its upload-throttle wait still don't reach stderr
 - S-001-9: On a failed download the user receives the same chat message as before this change
@@ -92,10 +92,12 @@ it and nothing else.
 - Playlist downloads: they write no outcome line yet, so they report nothing; a later item can add both
 - The frames of an exception's cause or context (`__cause__`, `__context__`): only the exception's own traceback is logged
 - Counting repeats on an open report, reopening a closed one, or closing reports: the issue's own triage does that
+- Scrubbing a library's own warnings: one may name a video (pytubefix's `UnknownVideoError` logs `Video ID: <id>`), and its text stays under `message` in the owner's journal, which the collector never reads (D-3, #35)
 
 ## Decisions relied on
 
 - D-1
+- D-3
 
 ## Issues
 
