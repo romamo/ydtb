@@ -19,3 +19,11 @@ entry that supersedes it, never by editing an old one.
 - Why: A generic Cloudfall feature serves every product it hosts, and keeps the issue-filing token and the log reading with the platform that already runs the service
 - Applies to: production error reports, logging, deploy
 - Enforced by: review
+
+## D-3: Privacy holds for the events, not a library's warning text
+
+- Decided: 2026-12-03, in romamo/ydtb#35
+- Rule: The `start` and `download` events, the only lines the collector reads, never hold a message, chat id, link, video id, title or absolute path. A library's own warning keeps its text under `message` in the owner's journal, even when it names a video (pytubefix's `UnknownVideoError` logs `Video ID: <id>`); the bot does not filter or rewrite it
+- Why: The journal stays on the owner's server and no public issue is built from a `message`, so Q-7 holds; the warning's full text is what the owner debugs from
+- Applies to: src/ydtb/bot.py, src/ydtb/download_log.py, logging, docs/specs/001-production-failure-report.md
+- Enforced by: tests of the log format (S-001-6, S-001-7); review
