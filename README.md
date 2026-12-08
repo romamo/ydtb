@@ -38,7 +38,7 @@ To run it as a service, see [systemd/README.md](systemd/README.md).
 
 ## Use it
 
-- Send a YouTube link: the bot sends the video (360p when YouTube serves it). The first time, it asks you to sign in: open the link it shows, enter its code, choose your account, allow YouTube on TV, then press **Continue** and the bot downloads the link. **Reset** gives a new code. If your sign-in expires or YouTube refuses your account, the bot tells you why
+- Send a YouTube link: the bot sends the video (360p when YouTube serves it). The first time, it asks you to sign in: open the link it shows, enter its code, choose your account, allow YouTube on TV, then press **Continue** and the bot downloads the link. **Reset** gives a new code. The sign-in happens in a private chat with the bot, never in a group, where anyone could enter the code first; once signed in, your links work in groups too. If your sign-in expires or YouTube refuses your account, the bot tells you why
 - Send a playlist link: the bot sends every video of the playlist
 - `/playlist_aud <link>`: the bot sends every video of the playlist as audio
 

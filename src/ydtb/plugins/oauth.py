@@ -6,6 +6,7 @@ code never reaches the journal.
 
 import json
 import os
+import tempfile
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -24,6 +25,9 @@ TOKEN_URL = 'https://oauth2.googleapis.com/token'
 # Raises HTTPError when Google answers with an error status; its body is a JSON object with an `error` key
 PostJson = Callable[[str, dict[str, str]], bytes]
 
+# Seconds to wait for Google to answer one OAuth request
+GOOGLE_TIMEOUT = 30
+
 # Only the bot's own OS user may read the tokens folder and the files in it
 PRIVATE_DIR = 0o700
 PRIVATE_FILE = 0o600
@@ -39,6 +43,10 @@ class DeviceCodeRejected(Exception):
 
 class SignInRequired(Exception):
     """pytubefix asked for a device sign-in on its own; the bot runs the sign-in in the chat instead."""
+
+
+class SignInRevoked(Exception):
+    """Google or YouTube refused the user's token while a video was opened; the token is dropped."""
 
 
 _PENDING_ERRORS = {'authorization_pending', 'slow_down'}
@@ -75,22 +83,41 @@ class DevicePrompt:
 
 
 def post_json(url: str, data: dict[str, str]) -> bytes:
-    response = request._execute_request(url, 'POST', headers={'Content-Type': 'application/json'}, data=data)
+    response = request._execute_request(
+        url, 'POST', headers={'Content-Type': 'application/json'}, data=data, timeout=GOOGLE_TIMEOUT
+    )
     body: bytes = response.read()
     return body
 
 
-def _error_code(error: HTTPError) -> str | None:
-    code: str | None = json.loads(error.read()).get('error')
-    return code
+def error_code(error: HTTPError) -> str | None:
+    """The `error` of a Google OAuth error body, or None when the body is no such JSON object (an HTML 5xx page)."""
+    try:
+        body: Any = json.loads(error.read())
+    except ValueError:
+        return None
+    if not isinstance(body, dict):
+        return None
+    code = body.get('error')
+    return code if isinstance(code, str) else None
+
+
+def is_revoked(error: HTTPError) -> bool:
+    """Whether an answer refuses the token itself: an unauthorized request, or a refresh token Google revoked."""
+    return error.code == 401 or (error.code == 400 and error_code(error) == 'invalid_grant')
 
 
 def _write_private(path: Path, data: dict[str, Any]) -> None:
-    """Write JSON to a file only the bot's user can read, whatever its mode was."""
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, PRIVATE_FILE)
-    os.fchmod(fd, PRIVATE_FILE)
-    with open(fd, 'w', encoding='utf-8') as f:
-        json.dump(data, f)
+    """Write JSON to a file only the bot's user can read, replacing it at once so no reader sees half of it."""
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f'.{path.name}.')
+    try:
+        os.fchmod(fd, PRIVATE_FILE)
+        with open(fd, 'w', encoding='utf-8') as f:
+            json.dump(data, f)
+        os.replace(temporary, path)
+    except BaseException:
+        os.unlink(temporary)
+        raise
 
 
 class OauthInnerTube(InnerTube):  # type: ignore[misc]  # pytubefix ships no type hints
@@ -111,7 +138,7 @@ class OauthInnerTube(InnerTube):  # type: ignore[misc]  # pytubefix ships no typ
         except HTTPError as e:
             # A revoked or expired refresh token can never be refreshed again:
             # drop the cached token so the device flow starts over
-            if e.code != 400 or _error_code(e) != 'invalid_grant':
+            if e.code != 400 or error_code(e) != 'invalid_grant':
                 raise
             files.token.unlink()
             self.revoked = True
@@ -207,7 +234,7 @@ class OauthInnerTube(InnerTube):  # type: ignore[misc]  # pytubefix ships no typ
                 },
             )
         except HTTPError as e:
-            error = _error_code(e)
+            error = error_code(e)
             if error in _PENDING_ERRORS:
                 raise AuthorizationPending(error) from e
             if error in _REJECTED_ERRORS:

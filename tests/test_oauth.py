@@ -170,6 +170,16 @@ def test_retrieve_without_a_pending_code_is_rejected_without_asking_google(token
     assert google.requests == []
 
 
+def test_retrieve_passes_a_google_error_page_that_is_not_json_through(token_file: Path, device_file: Path) -> None:
+    write_pending(device_file, expires=time.time() + 600)
+    page = HTTPError(TOKEN_URL, 502, 'Bad Gateway', Message(), io.BytesIO(b'<html>502</html>'))
+
+    with pytest.raises(HTTPError) as raised:
+        make(token_file, device_file, FakeGoogle(page)).retrieve_bearer_token()
+
+    assert raised.value.code == 502
+
+
 def test_retrieve_passes_unknown_google_errors_through(token_file: Path, device_file: Path) -> None:
     write_pending(device_file, expires=time.time() + 600)
     innertube = make(token_file, device_file, FakeGoogle(google_error(401, 'invalid_client')))

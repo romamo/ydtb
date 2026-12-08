@@ -11,7 +11,7 @@ from imageio_ffmpeg import get_ffmpeg_exe
 from pytubefix import Stream, StreamQuery, YouTube
 from pytubefix.innertube import CLIENT_UNAVAILABLE_REASONS
 
-from ydtb.plugins.oauth import SignInRequired, TokenFiles
+from ydtb.plugins.oauth import SignInRequired, SignInRevoked, TokenFiles, is_revoked
 
 # Downloads run in worker threads, so several can overlap; cap how many share the disk and the bandwidth
 DOWNLOAD_SLOTS = asyncio.Semaphore(3)
@@ -101,7 +101,15 @@ def open_video(
         oauth_verifier=refuse_device_sign_in,
     )
     youtube.fallback_clients = []
-    status = youtube.vid_info['playabilityStatus']
+    try:
+        status = youtube.vid_info['playabilityStatus']
+    except HTTPError as e:
+        # The token was revoked after the sign-in check, or Google refused pytubefix's own refresh of it:
+        # it can never work again, so it is dropped and the next link asks the user to sign in
+        if not is_revoked(e):
+            raise
+        files.token.unlink(missing_ok=True)
+        raise SignInRevoked('Your YouTube sign-in has expired or was revoked. Send the link again to sign in.') from e
     reason = status.get('reason')
     if status['status'] == 'UNPLAYABLE' and reason in CLIENT_UNAVAILABLE_REASONS:
         raise SignedInClientRefused(f'YouTube refused this video to your signed-in account: {reason}')

@@ -12,6 +12,7 @@ from typing import Any, cast
 
 import pytest
 from pyrogram import Client
+from pyrogram.enums import ChatType
 
 from tests.signed_in import ACCESS_TOKEN, REFRESH_TOKEN, USER_ID, User, sign_in
 from tests.test_oauth import DEVICE_CODE, FakeGoogle, google_error, write_pending
@@ -21,10 +22,12 @@ from ydtb.plugins._yt_download import (
     NO_USER,
     NOT_YOUR_SIGN_IN,
     OLD_PROMPT,
+    PRIVATE_ONLY,
     answer_old_sign_in_button,
     continue_pressed,
     pending_links,
     reset_pressed,
+    sign_in_locks,
     yt_download,
 )
 from ydtb.plugins.oauth import TokenFiles
@@ -39,6 +42,7 @@ USER_CODE = str(DEVICE_CODE['user_code'])
 @dataclass
 class Chat:
     id: int = 555
+    type: ChatType = ChatType.PRIVATE
 
 
 @dataclass
@@ -93,6 +97,7 @@ class CallbackQuery:
 def no_pending_links() -> Iterator[None]:
     yield
     pending_links.clear()
+    sign_in_locks.clear()
 
 
 @pytest.fixture
@@ -296,3 +301,43 @@ def test_the_sign_in_handlers_are_registered_for_the_new_and_old_buttons() -> No
         'handle_reset_button': r'^oauth_reset:\d+$',
         'answer_old_sign_in_button': '^oauth_(continue|reset)$',
     }
+
+
+def test_a_group_never_sees_a_sign_in_code(tmp_path: Path) -> None:
+    write_pending(files(tmp_path).device, expires=time.time() + 600)
+    client = FakeClient(tmp_path)
+
+    asyncio.run(yt_download(cast(Client, client), Message(chat=Chat(id=-100777, type=ChatType.SUPERGROUP))))
+
+    assert client.texts == [PRIVATE_ONLY]
+    assert USER_CODE not in PRIVATE_ONLY
+    assert USER_ID not in pending_links
+
+
+def test_a_signed_in_user_downloads_in_a_group_too(tmp_path: Path) -> None:
+    sign_in(tmp_path)
+    client = FakeClient(tmp_path)
+
+    asyncio.run(yt_download(cast(Client, client), Message(chat=Chat(id=-100777, type=ChatType.SUPERGROUP))))
+
+    assert client.texts[0] == 'Starting...'
+
+
+def test_a_double_press_of_continue_keeps_the_granted_token(tmp_path: Path) -> None:
+    write_pending(files(tmp_path).device, expires=time.time() + 600)
+    client = FakeClient(tmp_path)
+    first, second = CallbackQuery(f'oauth_continue:{USER_ID}'), CallbackQuery(f'oauth_continue:{USER_ID}')
+    # Google grants the code once; a second exchange would find no answer left and fail the press
+    google = FakeGoogle({'access_token': 'access-1', 'refresh_token': 'refresh-1', 'expires_in': 3600})
+
+    async def both() -> None:
+        await asyncio.gather(
+            continue_pressed(cast(Client, client), first, post=google),
+            continue_pressed(cast(Client, client), second, post=google),
+        )
+
+    asyncio.run(both())
+
+    assert len(google.requests) == 1
+    assert files(tmp_path).token.exists()
+    assert 'already signed in' in str(second.answers[0])

@@ -1,7 +1,9 @@
+import io
 import re
 import subprocess
 import threading
 from collections.abc import Iterator
+from email.message import Message as Headers
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any, ClassVar
@@ -12,7 +14,7 @@ from imageio_ffmpeg import get_ffmpeg_exe
 from pytubefix import Stream, StreamQuery
 from pytubefix.monostate import Monostate
 
-from ydtb.plugins.oauth import SignInRequired, TokenFiles
+from ydtb.plugins.oauth import SignInRequired, SignInRevoked, TokenFiles
 from ydtb.plugins.streams import (
     NoAvailableStream,
     Selection,
@@ -97,6 +99,49 @@ def test_other_unplayable_answers_are_left_to_pytubefix(tmp_path: Path) -> None:
     youtube = open_video(WATCH_URL, TokenFiles.of(tmp_path, 1001), None, open_youtube=opener(status))
 
     assert isinstance(youtube, OpenedVideo)
+
+
+def refusing(error: HTTPError) -> type[OpenedVideo]:
+    class Refused(OpenedVideo):
+        @property
+        def vid_info(self) -> dict[str, Any]:
+            raise error
+
+    return Refused
+
+
+def http_error(status: int, body: bytes) -> HTTPError:
+    return HTTPError('https://oauth2.googleapis.com/token', status, 'refused', Headers(), io.BytesIO(body))
+
+
+@pytest.mark.parametrize(
+    'error',
+    [
+        http_error(401, b'{"error": {"code": 401}}'),
+        http_error(400, b'{"error": "invalid_grant"}'),
+    ],
+)
+def test_a_token_refused_while_opening_is_dropped_and_the_user_told(tmp_path: Path, error: HTTPError) -> None:
+    files = TokenFiles.of(tmp_path, 1001)
+    files.make_folder()
+    files.token.write_text('{}', encoding='utf-8')
+
+    with pytest.raises(SignInRevoked, match='Send the link again to sign in'):
+        open_video(WATCH_URL, files, None, open_youtube=refusing(error))
+
+    assert not files.token.exists()
+
+
+@pytest.mark.parametrize('body', [b'<html>Server Error</html>', b'{"error": "backend_error"}'])
+def test_other_http_errors_while_opening_keep_the_token(tmp_path: Path, body: bytes) -> None:
+    files = TokenFiles.of(tmp_path, 1001)
+    files.make_folder()
+    files.token.write_text('{}', encoding='utf-8')
+
+    with pytest.raises(HTTPError):
+        open_video(WATCH_URL, files, None, open_youtube=refusing(http_error(400 if b'{' in body else 500, body)))
+
+    assert files.token.exists()
 
 
 def test_pytubefix_never_waits_on_stdin_for_a_sign_in() -> None:
