@@ -493,7 +493,7 @@ wheels = [
 [[package]]
 name = "pytubefix"
 version = "11.2.2"
-source = { git = "https://github.com/romamo/pytubefix.git?rev=7f591577842fce82886471c9e51e6f1ffe992036#7f591577842fce82886471c9e51e6f1ffe992036" }
+source = { git = "https://github.com/romamo/pytubefix.git?rev=e8265bb33d2e2dac122d156e1f14314ecdc1b550#e8265bb33d2e2dac122d156e1f14314ecdc1b550" }
 dependencies = [
     { name = "aiohttp" },
     { name = "nodejs-wheel-binaries" },
@@ -643,7 +643,7 @@ dev = [
 requires-dist = [
     { name = "imageio-ffmpeg", specifier = ">=0.6.0" },
     { name = "kurigram", specifier = ">=2.2.26" },
-    { name = "pytubefix", git = "https://github.com/romamo/pytubefix.git?rev=7f591577842fce82886471c9e51e6f1ffe992036" },
+    { name = "pytubefix", git = "https://github.com/romamo/pytubefix.git?rev=e8265bb33d2e2dac122d156e1f14314ecdc1b550" },
     { name = "tgcrypto", specifier = ">=1.2.5" },
 ]
 
