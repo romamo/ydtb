@@ -14,7 +14,7 @@ FROM python:3.14-slim-trixie
 COPY --from=build /app/.venv /app/.venv
 RUN useradd --create-home ydtb && mkdir -p /srv/ydtb/data && chown -R ydtb:ydtb /srv/ydtb
 USER ydtb
-# The Pyrogram session and the videos being sent live in data/ under the working directory
+# The Pyrogram session, users' YouTube tokens and the videos being sent live in data/ under the working directory
 WORKDIR /srv/ydtb
 VOLUME /srv/ydtb/data
 ENV PATH=/app/.venv/bin:$PATH
