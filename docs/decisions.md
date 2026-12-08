@@ -27,3 +27,11 @@ entry that supersedes it, never by editing an old one.
 - Why: The journal stays on the owner's server and no public issue is built from a `message`, so Q-7 holds; the warning's full text is what the owner debugs from
 - Applies to: src/ydtb/bot.py, src/ydtb/download_log.py, logging, docs/specs/001-production-failure-report.md
 - Enforced by: tests of the log format (S-001-6, S-001-7); review
+
+## D-4: Every video opens on the user's own sign-in, with no anonymous fallback
+
+- Decided: 2026-12-08, in romamo/ydtb#42
+- Rule: Each Telegram user signs in to their own YouTube account through Google's device-code flow, and every single video they ask for is opened on that user's OAuth token. The bot never falls back to the anonymous client: when YouTube refuses the signed-in client, or the sign-in expired or was revoked, the user is told why. Tokens are kept per Telegram user id (never per chat) under the bot's working directory, readable only by the bot's OS user, and no log line holds a token, a device code or a user code. This supersedes #18, which opened every video anonymously
+- Why: From a datacenter address YouTube refuses the anonymous client as a bot (#42), while the signed-in TV client gets through; a silent fallback hides from the user why a download failed. Keying by user keeps one member's token from the rest of a group (Q-5)
+- Applies to: src/ydtb/plugins/oauth.py, src/ydtb/plugins/streams.py, src/ydtb/plugins/_yt_download.py, sign-in, logging
+- Enforced by: tests of the sign-in and `open_video` (tests/test_oauth.py, tests/test_sign_in.py, tests/test_streams.py); review
