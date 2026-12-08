@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-08
+
+### Fixed
+
+- Sign-in: an unreadable token file reads as a revoked sign-in (dropped, a new code offered, Reset works on it) instead of locking the user out; the formats and the title of a video are read under the user's lock, and a token refused there is dropped as in opening the video; a link in a group from a user who isn't signed in requests no device code, and a revoked token found there is told to the user (#46)
+
 ## [0.6.0] - 2026-12-08
 
 ### Changed
@@ -74,7 +80,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The bot as published: single videos and playlists downloaded from YouTube and sent back to the chat, with per-user YouTube sign-in through Google's device flow
 
-[Unreleased]: https://github.com/romamo/ydtb/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/romamo/ydtb/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/romamo/ydtb/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/romamo/ydtb/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/romamo/ydtb/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/romamo/ydtb/compare/v0.4.0...v0.5.0
