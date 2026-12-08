@@ -1,7 +1,8 @@
 import asyncio
 import os
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 from urllib.error import HTTPError
@@ -101,19 +102,28 @@ def open_video(
         oauth_verifier=refuse_device_sign_in,
     )
     youtube.fallback_clients = []
-    try:
+    with dropped_when_refused(files):
         status = youtube.vid_info['playabilityStatus']
-    except HTTPError as e:
-        # The token was revoked after the sign-in check, or Google refused pytubefix's own refresh of it:
-        # it can never work again, so it is dropped and the next link asks the user to sign in
-        if not is_revoked(e):
-            raise
-        files.token.unlink(missing_ok=True)
-        raise SignInRevoked('Your YouTube sign-in has expired or was revoked. Send the link again to sign in.') from e
     reason = status.get('reason')
     if status['status'] == 'UNPLAYABLE' and reason in CLIENT_UNAVAILABLE_REASONS:
         raise SignedInClientRefused(f'YouTube refused this video to your signed-in account: {reason}')
     return youtube
+
+
+@contextmanager
+def dropped_when_refused(files: TokenFiles) -> Iterator[None]:
+    """Drop the user's token and raise SignInRevoked when a request in the block refuses it.
+
+    The token was revoked after the sign-in check, or Google refused pytubefix's own refresh of it:
+    it can never work again, so it is dropped and the next link asks the user to sign in.
+    """
+    try:
+        yield
+    except HTTPError as e:
+        if not is_revoked(e):
+            raise
+        files.token.unlink(missing_ok=True)
+        raise SignInRevoked('Your YouTube sign-in has expired or was revoked. Send the link again to sign in.') from e
 
 
 def is_available(stream: Stream) -> bool:
@@ -140,6 +150,20 @@ Probe = Callable[[Stream], bool]
 def select_stream(youtube: YouTube, probe: Probe = is_available) -> Selection:
     """Fetch the formats of the video and pick one with select_from_streams. Blocks on the network."""
     return select_from_streams(youtube.streams, youtube.watch_url, probe)
+
+
+def choose_stream(youtube: YouTube, files: TokenFiles, probe: Probe = is_available) -> tuple[Selection, str]:
+    """Pick the stream as select_stream does and read the title, on a video open_video opened.
+
+    The formats and the title are read on the user's token: pytubefix may refresh it there, rewriting
+    the token file, or send it in a second request. So call this under the same lock as open_video; a
+    refusal drops the token as there. The probes send no token. Blocks on the network: call it in a
+    worker thread.
+    """
+    with dropped_when_refused(files):
+        streams = youtube.streams
+        title: str = youtube.title
+    return select_from_streams(streams, youtube.watch_url, probe), title
 
 
 def select_from_streams(streams: StreamQuery, watch_url: str, probe: Probe = is_available) -> Selection:

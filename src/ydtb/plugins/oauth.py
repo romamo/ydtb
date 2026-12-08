@@ -1,10 +1,12 @@
 """Google's device-code sign-in, one YouTube token per Telegram user.
 
-The tokens are those of pytubefix's TV client. Nothing here logs: a token, a device code or a user
-code never reaches the journal.
+The tokens are those of pytubefix's TV client. The only line logged here is the fixed message of a
+dropped token file with its error class and frames: a token, a device code or a user code never
+reaches the journal.
 """
 
 import json
+import logging
 import os
 import tempfile
 import time
@@ -48,6 +50,18 @@ class SignInRequired(Exception):
 class SignInRevoked(Exception):
     """Google or YouTube refused the user's token while a video was opened; the token is dropped."""
 
+
+class UnreadableToken(Exception):
+    """The token file is JSON, but not the object pytubefix reads a token from."""
+
+
+# Failures to read a token file: it is cut short or not text (a crash mid-write on an older version,
+# a full disk), or holds no token pytubefix can read
+UNREADABLE_TOKEN_ERRORS = (json.JSONDecodeError, UnicodeDecodeError, UnreadableToken)
+
+# The sign-in's journal lines carry a fixed message and the error's class and frames, never its text.
+# Only the name lives here: a Logger at module level would make this module look like a handler module
+SIGN_IN_LOGGER_NAME = 'ydtb.sign_in'
 
 _PENDING_ERRORS = {'authorization_pending', 'slow_down'}
 _REJECTED_ERRORS = {'expired_token', 'invalid_grant', 'access_denied'}
@@ -120,6 +134,22 @@ def _write_private(path: Path, data: dict[str, Any]) -> None:
         raise
 
 
+def _is_number(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def check_token_file(path: Path) -> None:
+    """Raise one of UNREADABLE_TOKEN_ERRORS unless the file holds a token as pytubefix reads it."""
+    data: Any = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(data, dict):
+        raise UnreadableToken('the token file is not a JSON object')
+    access_token = data.get('access_token')
+    if 'access_token' not in data or not (access_token is None or isinstance(access_token, str)):
+        raise UnreadableToken('the token file has no access token field')
+    if access_token and not (isinstance(data.get('refresh_token'), str) and _is_number(data.get('expires'))):
+        raise UnreadableToken('the token file has an access token without its refresh token or expiry')
+
+
 class OauthInnerTube(InnerTube):  # type: ignore[misc]  # pytubefix ships no type hints
     access_token: str | None
     refresh_token: str | None
@@ -130,9 +160,18 @@ class OauthInnerTube(InnerTube):  # type: ignore[misc]  # pytubefix ships no typ
         # Set before InnerTube.__init__, which refreshes a cached token through refresh_bearer_token
         self._post = post
         self.files = files
-        # True when Google refused the cached token's refresh for good, so the user has to sign in again
+        # True when the cached token can never work again (Google refused its refresh for good, or the
+        # file holds no readable token), so the user has to sign in again
         self.revoked = False
         files.make_folder()
+        if files.token.exists():
+            try:
+                check_token_file(files.token)
+            except UNREADABLE_TOKEN_ERRORS as e:
+                # Read as a revoked sign-in rather than locking the user out until the owner deletes the file
+                logging.getLogger(SIGN_IN_LOGGER_NAME).warning('unreadable token file dropped', exc_info=e)
+                files.token.unlink()
+                self.revoked = True
         try:
             super().__init__('ANDROID_VR', True, True, str(files.token))
         except HTTPError as e:
@@ -267,6 +306,33 @@ def check_sign_in(files: TokenFiles, post: PostJson = post_json) -> SignInNeeded
     if innertube.has_bearer_token():
         return None
     return SignInNeeded(prompt=innertube.request_bearer_token(), revoked=innertube.revoked)
+
+
+@dataclass(frozen=True)
+class SignedOut:
+    """The user has no usable token; no device code was requested."""
+
+    # The user had a token, and it can never work again: Google refused to refresh it, or it was unreadable
+    revoked: bool
+
+
+def check_token(files: TokenFiles, post: PostJson = post_json) -> SignedOut | None:
+    """None when the user has a fresh token, refreshing it if needed; otherwise SignedOut, without a new code.
+
+    Blocks on the network: call it in a worker thread.
+    """
+    innertube = OauthInnerTube(files, post=post)
+    if innertube.has_bearer_token():
+        return None
+    return SignedOut(revoked=innertube.revoked)
+
+
+def request_code(files: TokenFiles, post: PostJson = post_json) -> DevicePrompt:
+    """The prompt of the user's pending device code, requesting one if needed.
+
+    Blocks on the network: call it in a worker thread.
+    """
+    return OauthInnerTube(files, post=post).request_bearer_token()
 
 
 class Continued(Enum):

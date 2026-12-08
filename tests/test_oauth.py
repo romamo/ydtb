@@ -355,3 +355,35 @@ def test_reset_signs_the_user_out_and_shows_a_new_code(files: TokenFiles) -> Non
 
     assert prompt.code == 'NEW-CODE'
     assert not files.token.exists()
+
+
+# A token file cut short (a crash mid-write on an older version, a full disk) or of another shape
+UNREADABLE_TOKENS = [
+    b'{"access_tok',
+    b'\xff\xfe',
+    b'[]',
+    b'{"refresh_token": "refresh-1"}',
+    b'{"access_token": "access-old", "refresh_token": "refresh-1", "expires": "soon"}',
+]
+
+
+@pytest.mark.parametrize('content', UNREADABLE_TOKENS)
+def test_an_unreadable_token_file_reads_as_a_revoked_sign_in(files: TokenFiles, content: bytes) -> None:
+    files.make_folder()
+    files.token.write_bytes(content)
+
+    needed = check_sign_in(files, post=FakeGoogle(DEVICE_CODE))
+
+    assert needed == SignInNeeded(prompt=PROMPT, revoked=True)
+    assert not files.token.exists()
+
+
+@pytest.mark.parametrize('content', UNREADABLE_TOKENS)
+def test_reset_works_on_an_unreadable_token_file(files: TokenFiles, content: bytes) -> None:
+    files.make_folder()
+    files.token.write_bytes(content)
+
+    prompt = reset_sign_in(files, post=FakeGoogle({**DEVICE_CODE, 'user_code': 'NEW-CODE'}))
+
+    assert prompt.code == 'NEW-CODE'
+    assert not files.token.exists()

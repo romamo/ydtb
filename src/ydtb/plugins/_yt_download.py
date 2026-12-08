@@ -3,31 +3,35 @@ import html
 import logging
 import os
 import ssl
+from collections.abc import Callable
 
 from pyrogram import Client, filters
 from pyrogram.enums import ChatType, ParseMode
 from pyrogram.errors import FloodWait, MessageIdInvalid, MessageNotModified
 from pyrogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, ReplyParameters
+from pytubefix import YouTube
 
 # from youtubesearchpython import VideosSearch
 from ydtb.config import Config
 from ydtb.download_log import logged_download
 from ydtb.plugins.oauth import (
+    SIGN_IN_LOGGER_NAME,
     Continued,
     DevicePrompt,
     NewCode,
     PostJson,
     TokenFiles,
-    check_sign_in,
+    check_token,
     continue_sign_in,
     post_json,
+    request_code,
     reset_sign_in,
 )
-from ydtb.plugins.streams import DOWNLOAD_SLOTS, Progress, download, open_video, select_stream
+from ydtb.plugins.streams import DOWNLOAD_SLOTS, Progress, choose_stream, download, open_video
 
 # Failures of the sign-in itself, outside any download. The line carries the error class and frames,
 # never the exception's text, so no token or code reaches the journal
-SIGN_IN_LOGGER = logging.getLogger("ydtb.sign_in")
+SIGN_IN_LOGGER = logging.getLogger(SIGN_IN_LOGGER_NAME)
 
 ssl._create_default_https_context = ssl._create_unverified_context  # type: ignore[assignment]
 
@@ -279,16 +283,22 @@ async def reset_pressed(client, callback_query, post: PostJson = post_json):
     )
 
 
-async def signed_in(client: Client, message, reply) -> TokenFiles | None:
-    """The user's token files when they are signed in; otherwise the user is shown why and how to sign in."""
+async def signed_in(client: Client, message, reply, post: PostJson = post_json) -> TokenFiles | None:
+    """The user's token files when they are signed in; otherwise the user is shown why and how to sign in.
+
+    A device code is only requested in a private chat, the one place it is shown.
+    """
     if message.from_user is None:
         await client.send_message(message.chat.id, NO_USER, reply_parameters=reply)
         return None
     user_id = message.from_user.id
     files = token_files(client, user_id)
+    prompt: DevicePrompt | None = None
     try:
         async with user_lock(user_id):
-            needed = await asyncio.to_thread(check_sign_in, files)
+            signed_out = await asyncio.to_thread(check_token, files, post)
+            if signed_out is not None and message.chat.type == ChatType.PRIVATE:
+                prompt = await asyncio.to_thread(request_code, files, post)
     except Exception as e:  # the handler's boundary: the user is told, the journal gets the class
         SIGN_IN_LOGGER.error("sign-in check failed", exc_info=e)
         await client.send_message(
@@ -298,13 +308,16 @@ async def signed_in(client: Client, message, reply) -> TokenFiles | None:
             reply_parameters=reply,
         )
         return None
-    if needed is None:
+    if signed_out is None:
         return files
-    if message.chat.type != ChatType.PRIVATE:
-        await client.send_message(message.chat.id, PRIVATE_ONLY, reply_parameters=reply)
+    # A token dropped as revoked or unreadable is told wherever the link was sent
+    revoked = REVOKED if signed_out.revoked else ""
+    if prompt is None:
+        # Outside a private chat no code was requested: anyone could enter it first
+        await client.send_message(message.chat.id, revoked + PRIVATE_ONLY, reply_parameters=reply)
         return None
     pending_links[user_id] = message
-    text = (REVOKED if needed.revoked else "") + oauth_prompt(needed.prompt)
+    text = revoked + oauth_prompt(prompt)
     await client.send_message(
         message.chat.id,
         text,
@@ -332,7 +345,14 @@ async def yt_download(client: Client, message):
             await client.send_message(message.chat.id, f"Error occurred!!\n<i>{e}</i>", reply_parameters=reply)
 
 
-async def deliver_video(client: Client, message, reply, files: TokenFiles, lock: asyncio.Lock):
+async def deliver_video(
+    client: Client,
+    message,
+    reply,
+    files: TokenFiles,
+    lock: asyncio.Lock,
+    open_youtube: Callable[..., YouTube] = YouTube,
+):
     """Download the video the message links to and send it back to the chat."""
     proxies = {"https": Config.PROXY} if Config.PROXY else None
 
@@ -345,13 +365,13 @@ async def deliver_video(client: Client, message, reply, files: TokenFiles, lock:
     if m is None:
         raise RuntimeError("Telegram did not return the sent message")
 
-    # Fetching the metadata and probing the formats waits on the network, just like the download
-    # pytubefix may refresh the token while it opens the video, so no sign-in step runs meanwhile
+    # Fetching the metadata and probing the formats waits on the network, just like the download.
+    # pytubefix may refresh the token, rewriting its file, while it opens the video, reads its formats
+    # or its title (which may take a second request), so no sign-in step of this user runs meanwhile.
+    # The download itself sends no token and runs after the lock is released
     async with lock:
-        youtube = await asyncio.to_thread(open_video, message.text, files, proxies)
-    selection = await asyncio.to_thread(select_stream, youtube)
-    # The title may come from a second request, so it is read off the loop too
-    title = await asyncio.to_thread(lambda: youtube.title)
+        youtube = await asyncio.to_thread(open_video, message.text, files, proxies, open_youtube)
+        selection, title = await asyncio.to_thread(choose_stream, youtube, files)
     stream = selection.video
     label = f"Downloading {stream.width}x{stream.height} {int(selection.filesize_mb)}M..."
     await m.edit_text(label)
