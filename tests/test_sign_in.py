@@ -13,9 +13,10 @@ from typing import Any, cast
 import pytest
 from pyrogram import Client
 from pyrogram.enums import ChatType
+from pyrogram.types import ReplyParameters
 
 from tests.signed_in import ACCESS_TOKEN, REFRESH_TOKEN, USER_ID, User, sign_in
-from tests.test_oauth import DEVICE_CODE, FakeGoogle, google_error, write_pending
+from tests.test_oauth import DEVICE_CODE, FakeGoogle, cache_token, google_error, write_pending
 from ydtb import bot
 from ydtb.plugins import _yt_download
 from ydtb.plugins._yt_download import (
@@ -23,14 +24,17 @@ from ydtb.plugins._yt_download import (
     NOT_YOUR_SIGN_IN,
     OLD_PROMPT,
     PRIVATE_ONLY,
+    REVOKED,
     answer_old_sign_in_button,
     continue_pressed,
+    deliver_video,
     pending_links,
     reset_pressed,
     sign_in_locks,
+    signed_in,
     yt_download,
 )
-from ydtb.plugins.oauth import TokenFiles
+from ydtb.plugins.oauth import SignInRevoked, TokenFiles
 
 LINK = 'https://youtu.be/dQw4w9WgXcQ'
 OTHER_USER_ID = 3141592653
@@ -271,20 +275,36 @@ def test_a_sign_in_failure_tells_the_user_and_writes_no_token_or_code(tmp_path: 
         assert private not in journal.getvalue(), private
 
 
-def test_an_unreadable_token_is_reported_and_writes_no_token(tmp_path: Path, journal: io.StringIO) -> None:
+def test_an_unreadable_token_is_dropped_and_a_new_code_offered(tmp_path: Path, journal: io.StringIO) -> None:
     token = sign_in(tmp_path).token
     token.write_text(f'{{"access_token": "{ACCESS_TOKEN}", "refresh_token": "{REFRESH_TOKEN}"', encoding='utf-8')
+    write_pending(files(tmp_path).device, expires=time.time() + 600)
     client = FakeClient(tmp_path)
 
     asyncio.run(yt_download(cast(Client, client), Message()))
 
     [text] = client.texts
-    assert text.startswith('Could not check your YouTube sign-in.')
+    assert text.startswith(REVOKED)
+    assert USER_CODE in text
+    assert not token.exists()
+    assert USER_ID in pending_links
     [line] = journal_lines(journal)
     assert line['logger'] == 'ydtb.sign_in'
     assert line['error'] == 'json.decoder.JSONDecodeError'
-    for private in (ACCESS_TOKEN, REFRESH_TOKEN, str(USER_ID)):
+    assert 'event' not in line
+    for private in (ACCESS_TOKEN, REFRESH_TOKEN, str(USER_ID), DEVICE, USER_CODE):
         assert private not in journal.getvalue(), private
+
+
+def test_reset_works_on_an_unreadable_token(tmp_path: Path) -> None:
+    sign_in(tmp_path).token.write_text('{"access_tok', encoding='utf-8')
+    query = CallbackQuery(f'oauth_reset:{USER_ID}')
+
+    press(query, tmp_path, FakeGoogle({**DEVICE_CODE, 'user_code': 'NEW-CODE'}), reset_pressed)
+
+    [(text, _)] = query.message.edits
+    assert 'NEW-CODE' in text
+    assert not files(tmp_path).token.exists()
 
 
 def test_the_sign_in_handlers_are_registered_for_the_new_and_old_buttons() -> None:
@@ -312,6 +332,78 @@ def test_a_group_never_sees_a_sign_in_code(tmp_path: Path) -> None:
     assert client.texts == [PRIVATE_ONLY]
     assert USER_CODE not in PRIVATE_ONLY
     assert USER_ID not in pending_links
+
+
+GROUP = Chat(id=-100777, type=ChatType.SUPERGROUP)
+REPLY = ReplyParameters(message_id=7)
+
+
+def test_a_group_link_from_a_signed_out_user_requests_no_code(tmp_path: Path) -> None:
+    client = FakeClient(tmp_path)
+    # Any request to Google would find no answer and fail the check
+    google = FakeGoogle()
+
+    result = asyncio.run(signed_in(cast(Client, client), Message(chat=GROUP), REPLY, post=google))
+
+    assert result is None
+    assert client.texts == [PRIVATE_ONLY]
+    assert google.requests == []
+    assert not files(tmp_path).device.exists()
+    assert USER_ID not in pending_links
+
+
+def test_a_group_link_tells_a_user_whose_token_was_revoked(tmp_path: Path) -> None:
+    token = files(tmp_path).token
+    cache_token(token, expires=time.time() - 60)
+    client = FakeClient(tmp_path)
+    # The refresh of the expired token is refused; a request for a device code would find no answer
+    google = FakeGoogle(google_error(400, 'invalid_grant'))
+
+    result = asyncio.run(signed_in(cast(Client, client), Message(chat=GROUP), REPLY, post=google))
+
+    assert result is None
+    assert client.texts == [REVOKED + PRIVATE_ONLY]
+    assert len(google.requests) == 1
+    assert not token.exists()
+    assert not files(tmp_path).device.exists()
+
+
+class DownloadingClient(FakeClient):
+    """Lets the download start: the bot's messages are sent and can be edited."""
+
+    async def send_message(self, chat_id: int, text: str, **kwargs: Any) -> Any:
+        self.sent.append((text, kwargs))
+        return PromptMessage()
+
+
+def test_the_stream_choice_runs_on_the_users_lock_and_a_refusal_drops_the_token(tmp_path: Path) -> None:
+    token = sign_in(tmp_path).token
+    locked: list[bool] = []
+
+    async def deliver() -> None:
+        lock = asyncio.Lock()
+
+        class Video:
+            """Opens fine; reading the formats refreshes the token, which Google refuses."""
+
+            def __init__(self, url: str, **kwargs: Any) -> None:
+                self.fallback_clients = ['TV']
+                self.vid_info = {'playabilityStatus': {'status': 'OK'}}
+
+            @property
+            def streams(self) -> Any:
+                locked.append(lock.locked())
+                raise google_error(401, 'unauthorized')
+
+        await deliver_video(
+            cast(Client, DownloadingClient(tmp_path)), Message(), REPLY, files(tmp_path), lock, open_youtube=Video
+        )
+
+    with pytest.raises(SignInRevoked, match='Send the link again to sign in'):
+        asyncio.run(deliver())
+
+    assert locked == [True]
+    assert not token.exists()
 
 
 def test_a_signed_in_user_downloads_in_a_group_too(tmp_path: Path) -> None:

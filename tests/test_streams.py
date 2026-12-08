@@ -19,6 +19,7 @@ from ydtb.plugins.streams import (
     NoAvailableStream,
     Selection,
     SignedInClientRefused,
+    choose_stream,
     download,
     is_available,
     open_video,
@@ -260,6 +261,75 @@ def test_refused_audio_rules_out_every_video_only_stream_and_is_probed_once() ->
         select_from_streams(make_streams(160, 133, 134, 140), WATCH_URL, probe)
 
     assert probe.probed == [140]
+
+
+class ListedVideo:
+    """An opened video whose formats and title pytubefix reads afterwards, on the user's token.
+
+    `refused_at` names the attribute whose read fails with `error`, as pytubefix's refresh of an
+    expired token or its `next` request for the title fails.
+    """
+
+    watch_url = WATCH_URL
+
+    def __init__(self, refused_at: str | None = None, error: HTTPError | None = None) -> None:
+        self.refused_at = refused_at
+        self.error = error
+
+    def _read(self, name: str) -> None:
+        if self.refused_at == name and self.error is not None:
+            raise self.error
+
+    @property
+    def streams(self) -> StreamQuery:
+        self._read('streams')
+        return make_streams(18, 140)
+
+    @property
+    def title(self) -> str:
+        self._read('title')
+        return 'Clip'
+
+
+def signed_in_files(tmp_path: Path) -> TokenFiles:
+    files = TokenFiles.of(tmp_path, 1001)
+    files.make_folder()
+    files.token.write_text('{}', encoding='utf-8')
+    return files
+
+
+def test_the_stream_and_the_title_are_chosen_on_an_opened_video(tmp_path: Path) -> None:
+    files = signed_in_files(tmp_path)
+
+    selection, title = choose_stream(ListedVideo(), files, Probe(18))
+
+    assert chosen(selection) == (18, None)
+    assert title == 'Clip'
+    assert files.token.exists()
+
+
+@pytest.mark.parametrize('refused_at', ['streams', 'title'])
+# Status and body, so each case builds its own error: reading an error's body consumes it
+@pytest.mark.parametrize('status, body', [(401, b'{"error": {"code": 401}}'), (400, b'{"error": "invalid_grant"}')])
+def test_a_token_refused_after_opening_is_dropped_and_the_user_told(
+    tmp_path: Path, refused_at: str, status: int, body: bytes
+) -> None:
+    files = signed_in_files(tmp_path)
+
+    with pytest.raises(SignInRevoked, match='Send the link again to sign in'):
+        choose_stream(ListedVideo(refused_at, http_error(status, body)), files, Probe(18))
+
+    assert not files.token.exists()
+
+
+@pytest.mark.parametrize('refused_at', ['streams', 'title'])
+def test_other_http_errors_after_opening_keep_the_token(tmp_path: Path, refused_at: str) -> None:
+    files = signed_in_files(tmp_path)
+
+    with pytest.raises(HTTPError):
+        choose_stream(ListedVideo(refused_at, http_error(500, b'<html>Server Error</html>')), files, Probe(18))
+
+    assert files.token.exists()
 
 
 class StatusHandler(BaseHTTPRequestHandler):
