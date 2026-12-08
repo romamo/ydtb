@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-08
+
+### Fixed
+
+- Downloads work again on YouTube's players `05692067`, `4478f82b` and `b485e332`, which failed with `RegexMatchError` since 2026-12-05: `pytubefix` is repinned to a fork commit that solves the signature and `n` through the player's URL builder (#39)
+
 ## [0.5.0] - 2026-12-02
 
 ### Changed
@@ -62,7 +68,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The bot as published: single videos and playlists downloaded from YouTube and sent back to the chat, with per-user YouTube sign-in through Google's device flow
 
-[Unreleased]: https://github.com/romamo/ydtb/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/romamo/ydtb/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/romamo/ydtb/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/romamo/ydtb/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/romamo/ydtb/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/romamo/ydtb/compare/v0.2.1...v0.3.0
