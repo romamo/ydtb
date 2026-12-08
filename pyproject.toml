@@ -8,7 +8,7 @@ requires-python = ">=3.14"
 dependencies = [
     "imageio-ffmpeg>=0.6.0",
     "kurigram>=2.2.26",
-    "pytubefix @ git+https://github.com/romamo/pytubefix.git@7f591577842fce82886471c9e51e6f1ffe992036",
+    "pytubefix @ git+https://github.com/romamo/pytubefix.git@e8265bb33d2e2dac122d156e1f14314ecdc1b550",
     "tgcrypto>=1.2.5",
 ]
 
