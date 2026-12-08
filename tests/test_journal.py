@@ -19,6 +19,7 @@ from typing import Any, cast
 import pytest
 from pyrogram import Client
 
+from tests.signed_in import ACCESS_TOKEN, REFRESH_TOKEN, USER_ID, User, sign_in
 from ydtb import bot
 from ydtb.download_log import logged_download, rss_to_mb
 from ydtb.plugins._yt_download import yt_download
@@ -81,6 +82,7 @@ class Message:
     text: str = LINK
     id: int = 7
     chat: Chat = field(default_factory=Chat)
+    from_user: User = field(default_factory=User)
 
 
 class TelegramDown(Exception):
@@ -90,7 +92,10 @@ class TelegramDown(Exception):
 class FailingClient:
     """Fails the first message the handler sends, as a Telegram outage would, and records the rest."""
 
-    def __init__(self, error: str) -> None:
+    def __init__(self, error: str, workdir: Path) -> None:
+        # The user is signed in, so the handler goes on to the download
+        sign_in(workdir)
+        self.workdir = workdir
         self.error = error
         self.sent: list[str] = []
 
@@ -172,8 +177,10 @@ def test_s001_4_a_failed_download_writes_one_failed_event_with_its_frames(journa
     assert functions.index('test_s001_4_a_failed_download_writes_one_failed_event_with_its_frames') < len(functions) - 1
 
 
-def test_s001_4_the_handlers_failure_frames_run_from_the_handler_to_the_raise(journal: io.StringIO) -> None:
-    asyncio.run(yt_download(cast(Client, FailingClient('chat is gone')), Message()))
+def test_s001_4_the_handlers_failure_frames_run_from_the_handler_to_the_raise(
+    journal: io.StringIO, tmp_path: Path
+) -> None:
+    asyncio.run(yt_download(cast(Client, FailingClient('chat is gone', tmp_path)), Message()))
 
     [line] = downloads(journal.getvalue())
     assert line['level'] == 'ERROR'
@@ -249,19 +256,19 @@ def stderr_journal(capsys: pytest.CaptureFixture[str]) -> Iterator[pytest.Captur
 
 
 def test_s001_6_a_failed_download_writes_nothing_private_to_stderr(
-    stderr_journal: pytest.CaptureFixture[str],
+    stderr_journal: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     error = f'{MESSAGE} {TITLE} {LINK} chat {CHAT_ID}'
     # Configured here, not in the fixture: the handler takes the stderr that is current when it is made
     bot.configure_logging()
 
-    asyncio.run(yt_download(cast(Client, FailingClient(error)), Message()))
+    asyncio.run(yt_download(cast(Client, FailingClient(error, tmp_path)), Message()))
 
     captured = stderr_journal.readouterr()
     written = captured.err + captured.out
     [line] = downloads(captured.err)
     assert line['outcome'] == 'failed'
-    for private in (MESSAGE, TITLE, LINK, VIDEO_ID, str(CHAT_ID)):
+    for private in (MESSAGE, TITLE, LINK, VIDEO_ID, str(CHAT_ID), str(USER_ID), ACCESS_TOKEN, REFRESH_TOKEN):
         assert private not in written, private
     assert 'Traceback' not in written
     for absolute in (str(Path.home()), str(Path(__file__).parent.parent), sys.prefix, sys.base_prefix):
@@ -325,8 +332,8 @@ def test_s001_8_kurigram_info_and_the_upload_throttle_wait_stay_out(journal: io.
     assert journal.getvalue() == ''
 
 
-def test_s001_9_the_user_gets_the_same_error_message(journal: io.StringIO) -> None:
-    client = FailingClient('chat 1001 is gone')
+def test_s001_9_the_user_gets_the_same_error_message(journal: io.StringIO, tmp_path: Path) -> None:
+    client = FailingClient('chat 1001 is gone', tmp_path)
 
     asyncio.run(yt_download(cast(Client, client), Message()))
 

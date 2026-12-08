@@ -1,15 +1,32 @@
 import asyncio
+import logging
 import os
 import ssl
 
 from pyrogram import Client, filters
+from pyrogram.enums import ParseMode
 from pyrogram.errors import FloodWait, MessageIdInvalid, MessageNotModified
-from pyrogram.types import ReplyParameters
+from pyrogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, ReplyParameters
 
 # from youtubesearchpython import VideosSearch
 from ydtb.config import Config
 from ydtb.download_log import logged_download
+from ydtb.plugins.oauth import (
+    Continued,
+    DevicePrompt,
+    NewCode,
+    PostJson,
+    TokenFiles,
+    check_sign_in,
+    continue_sign_in,
+    post_json,
+    reset_sign_in,
+)
 from ydtb.plugins.streams import DOWNLOAD_SLOTS, Progress, download, open_video, select_stream
+
+# Failures of the sign-in itself, outside any download. The line carries the error class and frames,
+# never the exception's text, so no token or code reaches the journal
+SIGN_IN_LOGGER = logging.getLogger("ydtb.sign_in")
 
 ssl._create_default_https_context = ssl._create_unverified_context  # type: ignore[assignment]
 
@@ -126,27 +143,173 @@ async def report_progress(message, label, progress):
 yt_regex = r'(https?://)?(www\.)?(youtube|youtu|youtube-nocookie)\.(com|be)/(watch\?v=|embed/|v/|.+\?v=)?([^&=%\?]{11})'
 
 
+# The link that started each user's sign-in, by Telegram user id, so Continue can download it.
+# Kept in memory only: after a restart the user sends the link again
+pending_links: dict[int, Message] = {}
+
+NO_USER = (
+    "Downloads need a sign-in to your own YouTube account, and this message has no Telegram user to sign in. "
+    "Send the link from your own account."
+)
+NOT_YOUR_SIGN_IN = "This sign-in belongs to another user. Send a YouTube link to start your own."
+OLD_PROMPT = "This sign-in prompt is from an earlier version of the bot. Send the YouTube link again."
+SIGN_IN_FAILED = "Could not check your YouTube sign-in. Try again in a minute.\n<i>{error}</i>"
+REVOKED = "Your Google sign-in has expired or was revoked, so the bot can no longer use it. Sign in again.\n\n"
+
+
+def sign_in_buttons(user_id: int) -> InlineKeyboardMarkup:
+    """Continue and Reset for one user's sign-in; the user id in the data keeps other users' presses out."""
+    return InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton("Continue", callback_data=f"oauth_continue:{user_id}"),
+                InlineKeyboardButton("Reset to start again", callback_data=f"oauth_reset:{user_id}"),
+            ]
+        ]
+    )
+
+
+def oauth_prompt(prompt: DevicePrompt) -> str:
+    return f"""Please sign in to YouTube to download
+1. Open {prompt.url}
+2. Enter the code: <code>{prompt.code}</code>
+3. Choose your account
+4. Click <b>Allow YouTube on TV</b> to access your Google Account
+5. Return to the bot and click <b>Continue</b> to continue downloading"""
+
+
+def token_files(client: Client, user_id: int) -> TokenFiles:
+    return TokenFiles.of(str(client.workdir), user_id)
+
+
 @Client.on_callback_query(filters.regex("^oauth_(continue|reset)$"))
-async def answer_old_sign_in_button(client, callback_query):
-    # Sign-in prompts sent by earlier versions still carry Continue and Reset buttons; without an
-    # answer a press would spin until Telegram gives up
-    await callback_query.answer("No sign-in is needed anymore. Send the YouTube link again.", show_alert=True)
+async def answer_old_sign_in_button(client: Client, callback_query: CallbackQuery) -> None:
+    # Prompts sent by earlier versions carry buttons without a user id; without an answer a press
+    # would spin until Telegram gives up
+    await callback_query.answer(OLD_PROMPT, show_alert=True)
+
+
+def pressed_by_owner(callback_query) -> bool:
+    """Whether the user who pressed the button is the one whose sign-in it belongs to."""
+    owner = int(callback_query.data.split(":", 1)[1])
+    return callback_query.from_user is not None and callback_query.from_user.id == owner
+
+
+@Client.on_callback_query(filters.regex(r"^oauth_continue:\d+$"))
+async def handle_continue_button(client, callback_query):
+    await continue_pressed(client, callback_query)
+
+
+async def continue_pressed(client, callback_query, post: PostJson = post_json):
+    if not pressed_by_owner(callback_query):
+        await callback_query.answer(NOT_YOUR_SIGN_IN, show_alert=True)
+        return
+    user_id = callback_query.from_user.id
+    try:
+        result = await asyncio.to_thread(continue_sign_in, token_files(client, user_id), post)
+    except Exception as e:  # the handler's boundary: the user is told, the journal gets the class
+        SIGN_IN_LOGGER.error("sign-in failed", exc_info=e)
+        await callback_query.answer("Could not reach Google. Press Continue again in a minute.", show_alert=True)
+        return
+
+    if result is Continued.ALREADY_SIGNED_IN:
+        await callback_query.answer("You are already signed in. Send a YouTube link to download.", show_alert=True)
+        return
+    if result is Continued.PENDING:
+        await callback_query.answer(
+            "Google has not approved the code yet. Finish steps 1-4 first, then press Continue again.",
+            show_alert=True,
+        )
+        return
+    if isinstance(result, NewCode):
+        # The code expired or was denied, so it can never be approved: show a fresh one in place
+        await callback_query.answer(
+            "This code has expired or was denied. Use the new code in the message.", show_alert=True
+        )
+        await callback_query.message.edit_text(
+            oauth_prompt(result.prompt), parse_mode=ParseMode.HTML, reply_markup=sign_in_buttons(user_id)
+        )
+        return
+
+    await callback_query.answer("Signed in.")
+    link = pending_links.pop(user_id, None)
+    if link is None:
+        await callback_query.message.edit_text("Signed in. Send a YouTube link to download.")
+        return
+    await callback_query.message.edit_text("Signed in. Downloading your link...")
+    await yt_download(client, link)
+
+
+@Client.on_callback_query(filters.regex(r"^oauth_reset:\d+$"))
+async def handle_reset_button(client, callback_query):
+    await reset_pressed(client, callback_query)
+
+
+async def reset_pressed(client, callback_query, post: PostJson = post_json):
+    if not pressed_by_owner(callback_query):
+        await callback_query.answer(NOT_YOUR_SIGN_IN, show_alert=True)
+        return
+    user_id = callback_query.from_user.id
+    try:
+        # pending_links is kept, so Continue still downloads the link that started the sign-in
+        prompt = await asyncio.to_thread(reset_sign_in, token_files(client, user_id), post)
+    except Exception as e:  # the handler's boundary: the user is told, the journal gets the class
+        SIGN_IN_LOGGER.error("sign-in failed", exc_info=e)
+        await callback_query.answer("Could not reach Google. Press Reset again in a minute.", show_alert=True)
+        return
+    await callback_query.answer("Starting again...")
+    await callback_query.message.edit_text(
+        oauth_prompt(prompt), parse_mode=ParseMode.HTML, reply_markup=sign_in_buttons(user_id)
+    )
+
+
+async def signed_in(client: Client, message, reply) -> TokenFiles | None:
+    """The user's token files when they are signed in; otherwise the user is shown why and how to sign in."""
+    if message.from_user is None:
+        await client.send_message(message.chat.id, NO_USER, reply_parameters=reply)
+        return None
+    user_id = message.from_user.id
+    files = token_files(client, user_id)
+    try:
+        needed = await asyncio.to_thread(check_sign_in, files)
+    except Exception as e:  # the handler's boundary: the user is told, the journal gets the class
+        SIGN_IN_LOGGER.error("sign-in check failed", exc_info=e)
+        await client.send_message(
+            message.chat.id, SIGN_IN_FAILED.format(error=e), parse_mode=ParseMode.HTML, reply_parameters=reply
+        )
+        return None
+    if needed is None:
+        return files
+    pending_links[user_id] = message
+    text = (REVOKED if needed.revoked else "") + oauth_prompt(needed.prompt)
+    await client.send_message(
+        message.chat.id,
+        text,
+        parse_mode=ParseMode.HTML,
+        reply_markup=sign_in_buttons(user_id),
+        reply_parameters=reply,
+    )
+    return None
 
 
 @Client.on_message(filters.regex(yt_regex))
 async def yt_download(client: Client, message):
     reply = ReplyParameters(message_id=message.id)
+    # A sign-in prompt downloads nothing, so it writes no download event
+    files = await signed_in(client, message, reply)
+    if files is None:
+        return
     # Every download ends in one journal line with its outcome, whichever way it leaves; the line's
     # `error` and `frames` stand in for the traceback, whose message may hold a link or a title
     with logged_download() as outcome:
         try:
-            await deliver_video(client, message, reply)
+            await deliver_video(client, message, reply, files)
         except Exception as e:  # noqa: BLE001  # the handler's boundary: every failure is reported to the chat
             outcome.failed(e)
             await client.send_message(message.chat.id, f"Error occurred!!\n<i>{e}</i>", reply_parameters=reply)
 
 
-async def deliver_video(client: Client, message, reply):
+async def deliver_video(client: Client, message, reply, files: TokenFiles):
     """Download the video the message links to and send it back to the chat."""
     proxies = {"https": Config.PROXY} if Config.PROXY else None
 
@@ -160,7 +323,7 @@ async def deliver_video(client: Client, message, reply):
         raise RuntimeError("Telegram did not return the sent message")
 
     # Fetching the metadata and probing the formats waits on the network, just like the download
-    youtube = await asyncio.to_thread(open_video, message.text, proxies)
+    youtube = await asyncio.to_thread(open_video, message.text, files, proxies)
     selection = await asyncio.to_thread(select_stream, youtube)
     # The title may come from a second request, so it is read off the loop too
     title = await asyncio.to_thread(lambda: youtube.title)
