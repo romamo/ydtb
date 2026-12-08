@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-08
+
+### Changed
+
+- Users sign in with their Google account again before their first download, since YouTube refuses the anonymous client as a bot from datacenter addresses: the bot shows a code to enter at Google's device page, with **Continue** (downloads the link once Google approves) and **Reset** (a new code) buttons, in a private chat only, and opens every video on that user's token, in groups too. There is no anonymous fallback: when YouTube refuses the signed-in account, or the sign-in expired or was revoked, the user is told why. Tokens are kept per Telegram user in `data/tokens/`, readable only by the bot's OS user, so keep `data/` private; a token a private chat kept before 0.3.0 is used again. A sign-in failure is logged on `ydtb.sign_in` with its error class and frames, never a token or a code (#42)
+
 ## [0.5.1] - 2026-12-08
 
 ### Fixed
@@ -68,7 +74,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The bot as published: single videos and playlists downloaded from YouTube and sent back to the chat, with per-user YouTube sign-in through Google's device flow
 
-[Unreleased]: https://github.com/romamo/ydtb/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/romamo/ydtb/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/romamo/ydtb/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/romamo/ydtb/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/romamo/ydtb/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/romamo/ydtb/compare/v0.3.0...v0.4.0
