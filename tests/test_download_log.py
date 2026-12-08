@@ -2,12 +2,14 @@ import asyncio
 import logging
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, cast
 
 import pytest
 from pyrogram import Client
 from pytubefix.exceptions import VideoUnavailable
 
+from tests.signed_in import User, sign_in
 from ydtb.bot import configure_logging
 from ydtb.download_log import logged_download, rss_to_mb
 from ydtb.plugins._yt_download import yt_download
@@ -108,12 +110,16 @@ class Message:
     text: str = 'https://youtu.be/dQw4w9WgXcQ'
     id: int = 7
     chat: Chat = field(default_factory=Chat)
+    from_user: User = field(default_factory=User)
 
 
 class FailingClient:
     """Fails the first message the handler sends, as a Telegram outage would, and records the rest."""
 
-    def __init__(self) -> None:
+    def __init__(self, workdir: Path) -> None:
+        # The user is signed in, so the handler goes on to the download
+        sign_in(workdir)
+        self.workdir = workdir
         self.sent: list[str] = []
 
     async def send_message(self, chat_id: int, text: str, **kwargs: Any) -> None:
@@ -124,10 +130,10 @@ class FailingClient:
 
 
 def test_a_failed_download_in_the_handler_logs_one_line_and_still_tells_the_user(
-    caplog: pytest.LogCaptureFixture,
+    caplog: pytest.LogCaptureFixture, tmp_path: Path
 ) -> None:
     caplog.set_level(logging.INFO, logger=LOGGER)
-    client = FailingClient()
+    client = FailingClient(tmp_path)
 
     asyncio.run(yt_download(cast(Client, client), Message()))
 

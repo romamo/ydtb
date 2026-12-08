@@ -9,12 +9,15 @@ from urllib.request import urlopen
 
 from imageio_ffmpeg import get_ffmpeg_exe
 from pytubefix import Stream, StreamQuery, YouTube
+from pytubefix.innertube import CLIENT_UNAVAILABLE_REASONS
+
+from ydtb.plugins.oauth import SignInRequired, SignInRevoked, TokenFiles, is_revoked
 
 # Downloads run in worker threads, so several can overlap; cap how many share the disk and the bandwidth
 DOWNLOAD_SLOTS = asyncio.Semaphore(3)
 
-# The client every single video is opened on. ANDROID_VR stream URLs answer 403 past the first
-# kilobytes without a poToken, and MWEB needs node to generate one
+# The client playlists are opened on, without a sign-in. ANDROID_VR stream URLs answer 403 past the
+# first kilobytes without a poToken, and MWEB needs node to generate one
 ANONYMOUS_CLIENT = 'VISION_OS'
 
 # Resolution downloaded when YouTube serves it; otherwise the lowest served one is used
@@ -29,6 +32,10 @@ PATH_SEPARATORS = str.maketrans('', '', '/\\\0')
 
 class NoAvailableStream(Exception):
     pass
+
+
+class SignedInClientRefused(Exception):
+    """YouTube refused the signed-in TV client for this video; its reason is the message."""
 
 
 @dataclass(frozen=True)
@@ -69,17 +76,43 @@ class Progress:
         return sum(self._done.values()) / self._total
 
 
-def open_video(url: str, proxies: dict[str, str] | None, open_youtube: Callable[..., YouTube] = YouTube) -> YouTube:
-    """Fetch the player response on ANONYMOUS_CLIENT, without OAuth.
+def refuse_device_sign_in(verification_url: str, user_code: str) -> None:
+    """pytubefix's OAuth verifier: the device sign-in runs in the chat, never on the bot's stdin."""
+    raise SignInRequired('pytubefix asked for a device sign-in: the user has no usable token')
 
-    pytubefix forces the TV client for OAuth, and since October 2026 YouTube answers it with
-    "The page needs to be reloaded." for every video, so a user's sign-in would change nothing.
-    pytubefix's own client fallback is disabled, so the video is served by ANONYMOUS_CLIENT or not at all.
-    Blocks on the network: call it in a worker thread.
+
+def open_video(
+    url: str, files: TokenFiles, proxies: dict[str, str] | None, open_youtube: Callable[..., YouTube] = YouTube
+) -> YouTube:
+    """Fetch the player response on the user's OAuth token, which pytubefix sends from the TV client.
+
+    There is no anonymous fallback: from a datacenter address YouTube refuses the anonymous client as a
+    bot, and the user is told why the signed-in one was refused instead. pytubefix's own client fallback
+    is disabled too, since it would send the token to IOS, which rejects it with 400. Unplayable answers
+    pytubefix knows raise its own exceptions later, from `streams`; the two it cannot name raise
+    SignedInClientRefused here with YouTube's reason. Blocks on the network: call it in a worker thread.
     """
-    youtube = open_youtube(url, client=ANONYMOUS_CLIENT, proxies=proxies)
+    youtube = open_youtube(
+        url,
+        proxies=proxies,
+        use_oauth=True,
+        allow_oauth_cache=True,
+        token_file=str(files.token),
+        oauth_verifier=refuse_device_sign_in,
+    )
     youtube.fallback_clients = []
-    _ = youtube.vid_info
+    try:
+        status = youtube.vid_info['playabilityStatus']
+    except HTTPError as e:
+        # The token was revoked after the sign-in check, or Google refused pytubefix's own refresh of it:
+        # it can never work again, so it is dropped and the next link asks the user to sign in
+        if not is_revoked(e):
+            raise
+        files.token.unlink(missing_ok=True)
+        raise SignInRevoked('Your YouTube sign-in has expired or was revoked. Send the link again to sign in.') from e
+    reason = status.get('reason')
+    if status['status'] == 'UNPLAYABLE' and reason in CLIENT_UNAVAILABLE_REASONS:
+        raise SignedInClientRefused(f'YouTube refused this video to your signed-in account: {reason}')
     return youtube
 
 

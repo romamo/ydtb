@@ -1,10 +1,12 @@
+import io
 import re
 import subprocess
 import threading
 from collections.abc import Iterator
+from email.message import Message as Headers
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from urllib.error import HTTPError
 
 import pytest
@@ -12,13 +14,15 @@ from imageio_ffmpeg import get_ffmpeg_exe
 from pytubefix import Stream, StreamQuery
 from pytubefix.monostate import Monostate
 
+from ydtb.plugins.oauth import SignInRequired, SignInRevoked, TokenFiles
 from ydtb.plugins.streams import (
-    ANONYMOUS_CLIENT,
     NoAvailableStream,
     Selection,
+    SignedInClientRefused,
     download,
     is_available,
     open_video,
+    refuse_device_sign_in,
     select_from_streams,
 )
 
@@ -28,30 +32,121 @@ WATCH_URL = 'https://www.youtube.com/watch?v=test'
 class OpenedVideo:
     """Stands in for pytubefix's YouTube: records how it was built and whether the player response was fetched."""
 
+    # The playability status YouTube answers; each test sets its own
+    status: ClassVar[dict[str, Any]] = {'status': 'OK'}
+    opened: ClassVar[list['OpenedVideo']] = []
+
     def __init__(self, url: str, **kwargs: Any) -> None:
         self.url = url
         self.kwargs = kwargs
-        self.fallback_clients = ['IOS']
+        self.fallback_clients = ['TV', 'IOS']
         self.fetched = False
+        self.opened.append(self)
 
     @property
     def vid_info(self) -> dict[str, Any]:
         self.fetched = True
-        return {'playabilityStatus': {'status': 'OK'}}
+        return {'playabilityStatus': self.status}
 
 
-def test_a_video_is_opened_on_the_anonymous_client_without_a_token() -> None:
+def opener(status: dict[str, Any]) -> type[OpenedVideo]:
+    class Opened(OpenedVideo):
+        pass
+
+    Opened.status = status
+    Opened.opened = []
+    return Opened
+
+
+def test_a_video_is_opened_on_the_users_token_without_any_fallback(tmp_path: Path) -> None:
     proxies = {'https': 'http://proxy.invalid:3128'}
+    files = TokenFiles.of(tmp_path, 1001)
+    opened = opener({'status': 'OK'})
 
-    youtube = open_video(WATCH_URL, proxies, open_youtube=OpenedVideo)
+    youtube = open_video(WATCH_URL, files, proxies, open_youtube=opened)
 
     assert isinstance(youtube, OpenedVideo)
     assert youtube.url == WATCH_URL
-    # No use_oauth, no token file: the user is never asked to sign in
-    assert youtube.kwargs == {'client': ANONYMOUS_CLIENT, 'proxies': proxies}
+    assert youtube.kwargs == {
+        'proxies': proxies,
+        'use_oauth': True,
+        'allow_oauth_cache': True,
+        'token_file': str(files.token),
+        'oauth_verifier': refuse_device_sign_in,
+    }
     assert youtube.fallback_clients == []
     # The player response is fetched here, in the caller's worker thread
     assert youtube.fetched
+
+
+@pytest.mark.parametrize('reason', ['The page needs to be reloaded.', 'This video is not available'])
+def test_a_refused_signed_in_client_names_youtubes_reason_and_is_not_retried_anonymously(
+    tmp_path: Path, reason: str
+) -> None:
+    opened = opener({'status': 'UNPLAYABLE', 'reason': reason})
+
+    with pytest.raises(SignedInClientRefused) as raised:
+        open_video(WATCH_URL, TokenFiles.of(tmp_path, 1001), None, open_youtube=opened)
+
+    assert reason in str(raised.value)
+    assert len(opened.opened) == 1
+
+
+def test_other_unplayable_answers_are_left_to_pytubefix(tmp_path: Path) -> None:
+    # pytubefix raises its own, more precise exception for these once the streams are read
+    status = {'status': 'LOGIN_REQUIRED', 'reason': 'Sign in to confirm your age'}
+
+    youtube = open_video(WATCH_URL, TokenFiles.of(tmp_path, 1001), None, open_youtube=opener(status))
+
+    assert isinstance(youtube, OpenedVideo)
+
+
+def refusing(error: HTTPError) -> type[OpenedVideo]:
+    class Refused(OpenedVideo):
+        @property
+        def vid_info(self) -> dict[str, Any]:
+            raise error
+
+    return Refused
+
+
+def http_error(status: int, body: bytes) -> HTTPError:
+    return HTTPError('https://oauth2.googleapis.com/token', status, 'refused', Headers(), io.BytesIO(body))
+
+
+@pytest.mark.parametrize(
+    'error',
+    [
+        http_error(401, b'{"error": {"code": 401}}'),
+        http_error(400, b'{"error": "invalid_grant"}'),
+    ],
+)
+def test_a_token_refused_while_opening_is_dropped_and_the_user_told(tmp_path: Path, error: HTTPError) -> None:
+    files = TokenFiles.of(tmp_path, 1001)
+    files.make_folder()
+    files.token.write_text('{}', encoding='utf-8')
+
+    with pytest.raises(SignInRevoked, match='Send the link again to sign in'):
+        open_video(WATCH_URL, files, None, open_youtube=refusing(error))
+
+    assert not files.token.exists()
+
+
+@pytest.mark.parametrize('body', [b'<html>Server Error</html>', b'{"error": "backend_error"}'])
+def test_other_http_errors_while_opening_keep_the_token(tmp_path: Path, body: bytes) -> None:
+    files = TokenFiles.of(tmp_path, 1001)
+    files.make_folder()
+    files.token.write_text('{}', encoding='utf-8')
+
+    with pytest.raises(HTTPError):
+        open_video(WATCH_URL, files, None, open_youtube=refusing(http_error(400 if b'{' in body else 500, body)))
+
+    assert files.token.exists()
+
+
+def test_pytubefix_never_waits_on_stdin_for_a_sign_in() -> None:
+    with pytest.raises(SignInRequired):
+        refuse_device_sign_in('https://www.google.com/device', 'ABCD-EFGH')
 
 
 # itag: (mimeType, width, height); the resolution of each itag comes from pytubefix's own table

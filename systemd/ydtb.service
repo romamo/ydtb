@@ -9,7 +9,7 @@ User=ydtb
 Group=ydtb
 # API_ID, API_HASH and BOT_TOKEN, one VAR=value per line
 EnvironmentFile=/etc/ydtb.env
-# The Pyrogram session and the videos being sent are kept in data/ under this folder
+# The Pyrogram session, users' YouTube tokens and the videos being sent are kept in data/ under this folder
 WorkingDirectory=/var/lib/ydtb
 # Where `uv tool install` puts the command when UV_TOOL_BIN_DIR=/usr/local/bin
 ExecStart=/usr/local/bin/ydtb
