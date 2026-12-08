@@ -1,6 +1,6 @@
 # ydtb
 
-A minimalist Telegram bot that downloads YouTube videos and playlists and sends them back to the chat. Nobody has to sign in: a link is answered with the video.
+A minimalist Telegram bot that downloads YouTube videos and playlists and sends them back to the chat. Each user signs in to their own YouTube account once, and every video they ask for is fetched on that account.
 
 ## Run it
 
@@ -11,10 +11,10 @@ You need a bot token from [@BotFather](https://t.me/BotFather) and an API ID and
 | `API_ID` | Telegram API ID |
 | `API_HASH` | Telegram API hash |
 | `BOT_TOKEN` | the bot's token |
-| `WORKDIR` | where the Telegram session and the videos being sent are kept (default `./data`) |
+| `WORKDIR` | where the Telegram session, users' YouTube tokens and the videos being sent are kept (default `./data`) |
 | `PROXY` | optional HTTPS proxy URL for YouTube, such as `http://host:port`; credentials go before the host as in any proxy URL |
 
-The Telegram session is written to `data/` under the working directory, so keep that folder between runs and private. Earlier versions also kept users' YouTube tokens in `data/tokens/`; nothing reads them anymore, so that folder may be deleted.
+The Telegram session is written to `data/` under the working directory, and each user's YouTube token to `data/tokens/<telegram user id>.json`, readable only by the bot's OS user. Keep that folder between runs and private: a token gives access to its owner's YouTube account. Versions before 0.3.0 named a token by chat: a private chat's token is its user's and is used again, while a group's is never read and may be deleted (its name starts with `-`).
 
 ### With Docker
 
@@ -38,7 +38,7 @@ To run it as a service, see [systemd/README.md](systemd/README.md).
 
 ## Use it
 
-- Send a YouTube link: the bot sends the video (360p when YouTube serves it)
+- Send a YouTube link: the bot sends the video (360p when YouTube serves it). The first time, it asks you to sign in: open the link it shows, enter its code, choose your account, allow YouTube on TV, then press **Continue** and the bot downloads the link. **Reset** gives a new code. If your sign-in expires or YouTube refuses your account, the bot tells you why
 - Send a playlist link: the bot sends every video of the playlist
 - `/playlist_aud <link>`: the bot sends every video of the playlist as audio
 
@@ -61,7 +61,7 @@ A line the bot writes as an event adds `event` and its fields; any other line ad
 | `start` | `ydtb.bot` | `versions`: the installed `ydtb`, `pytubefix`, `kurigram` and `python` versions |
 | `download` | `ydtb.download` | `outcome`: `ok` (level `INFO`) or `failed` (level `ERROR`, with `error` and `frames`); `peak_rss_mb`: the process's peak memory in whole MiB |
 
-Every single-video download ends in exactly one `download` line:
+Every single-video download ends in exactly one `download` line; a link answered with the sign-in prompt downloads nothing and writes none. A failure of the sign-in itself is a `message` line on `ydtb.sign_in` with `error` and `frames`; no line holds a token or a code:
 
 ```json
 {"ts": "2026-12-02T09:17:00.123Z", "level": "ERROR", "logger": "ydtb.download", "event": "download", "outcome": "failed", "peak_rss_mb": 112, "error": "pytubefix.exceptions.VideoUnavailable", "frames": [{"file": "ydtb/plugins/_yt_download.py", "line": 142, "function": "yt_download"}]}
