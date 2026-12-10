@@ -17,6 +17,7 @@ A minimalist Telegram bot that downloads YouTube videos and playlists: few depen
 - G-4: One-command deploy. Check: someone new to the repo brings the bot up from the README alone, with one command on a clean VPS and with one docker run, tested on Hetzner (CX22), Oracle Cloud Always Free and GCP e2-micro. By: 2027-01-31
 - G-5: Per-user preferences (default quality, video or audio, search by query, quality capped by the owner's limit), stored in files, no database. Check: a user changes their quality with a command and the next download uses it. By: 2027-02-28
 - G-6: Each user downloads as their own YouTube account; the route is undecided (TV-client OAuth returning, browser cookies, or MWEB with poToken, which needs node and would hit G-3). Check: a video that needs sign-in downloads for a signed-in user and fails anonymously. By: 2027-03-31
+- G-7: Held: CI on a pull request stays fast enough for an agent to wait on it. Threshold: median at most 3 minutes and p90 at most 10 minutes over the last 14 days, per head commit from its first run's start to its last run's end. Source: pull-request runs of the CI workflow, read by the portfolio's morning brief
 
 ## Non-goals
 
