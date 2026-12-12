@@ -64,4 +64,9 @@ This repository deploys nothing. Owners deploy a release from their own infrastr
   `configure_logging` installs): the flood wait it sits out for every part of a large upload. Real session
   errors and retries still come through
 - `_yt_download.py` disables HTTPS certificate verification globally via `ssl._create_default_https_context`
-- Existing code uses broad `except Exception` handlers inherited from upstream; this conflicts with the user's fail-fast rules, so do not copy the pattern into new code
+
+## Coding rules
+
+Every change follows the rules in `DEVELOPMENT.md`:
+
+@DEVELOPMENT.md
