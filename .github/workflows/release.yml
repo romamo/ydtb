@@ -54,13 +54,15 @@ jobs:
   land:
     needs: [prepare, ci]
     if: always() && needs.prepare.outputs.sha != ''
-    uses: shipmill/shipmill/.github/workflows/land.yml@v0
+    uses: ./.github/workflows/shipmill-land.yml
     with:
       ci-result: ${{ needs.ci.result }}
       lane: ${{ needs.prepare.outputs.lane }}
       version: ${{ needs.prepare.outputs.version }}
       sha: ${{ needs.prepare.outputs.sha }}
       base: ${{ needs.prepare.outputs.base }}
+      land-environment: shipmill-land
+    secrets: inherit # the land job reads SHIPMILL_LAND_KEY
     permissions:
       contents: write # main, release branches, tags, and releases
       actions: write # starts the lane's dispatch workflows
