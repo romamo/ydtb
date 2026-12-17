@@ -88,7 +88,23 @@ triage = "act"                      # verdicts, labels and closes without a pers
 fix = "act"                         # a branch and a PR per implement; CI (ruff, mypy, pytest, package, image) checks it
 land = "act"                        # merge on green CI; a merge releases through the stable lane, and the owner's deploy repo picks the release up
 release = "act"                     # cut the release a lane is due
-revert = "observe"                  # a red main is reported; a person decides the revert
+revert = "act"                      # Roman, 2026-12-17, maximum autonomy: a red main is reverted without a person
+intake = "propose"                  # the highest intake allows
+upgrade = "act"                     # config upgrades without a person
+
+# Every zone at its floor (Roman, 2026-12-17: maximum autonomy, an experimental full-cycle project)
+[decisions]
+veto_hours = 1
+accepted-spec = "notify"
+contract-change = "act"
+contract-addition = "act"
+security = "notify"
+deploy-step = "act"
+protected = "act"
+area-record = "act"
+interpretation = "act"
+triage-verdict = "act"
+implementation = "act"
 
 # What the gate starts a Claude Code session for
 [agents]
@@ -97,10 +113,8 @@ plugin = "host"                     # each person installs the plugin
 app_id = 5209412                    # sessions write as shipmill-romamo[bot]
 mode = "headless"                   # nobody watches the session: questions go to GitHub as needs-decision
 retry_hours = 24
-notify = true
-remind_hours = 4
-max_wait_minutes = 15
 
-# One repository, one product: ydtb's direction is all in its own docs/product.md (Roman, 2026-12-01)
+# The YDTB product: this home and its component romamo/pytubefix, the fork ydtb pins (Roman, 2026-12-17);
+# this gate is the coordinator that routes upstream reports to it
 [product]
-standalone = true
+repos = ["romamo/pytubefix"]
