@@ -114,7 +114,7 @@ app_id = 5209412                    # sessions write as shipmill-romamo[bot]
 mode = "headless"                   # nobody watches the session: questions go to GitHub as needs-decision
 retry_hours = 24
 
-# The YDTB product: this home and its component romamo/pytubefix, the fork ydtb pins (Roman, 2026-12-17);
-# this gate is the coordinator that routes upstream reports to it
+# A component of the YDTB product; its home and coordinator is the private romamo/YdtbOS (Roman, 2026-12-20),
+# which holds the product's direction, goal plans and project heads
 [product]
-repos = ["romamo/pytubefix"]
+home = "romamo/YdtbOS"
