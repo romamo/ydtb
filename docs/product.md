@@ -12,8 +12,11 @@ A minimalist Telegram bot that downloads YouTube videos and playlists: few depen
 ## Goals
 
 - G-2: Held: The bot runs on a VM with 1 vCPU and 1 GB RAM. Threshold: peak RSS of the bot process during a 360p download <= 256 MB (for reference: the python process idles at about 90 MB in production, its uv run wrapper holds another ~28 MB). Source: the per-download log line (Q-6)
+  serves: G-2
 - G-3: Held: At most 4 direct runtime dependencies. Threshold: <= 4 entries in [project] dependencies. Source: a CI check on pyproject.toml
+  serves: G-3
 - G-7: Held: CI on a pull request stays fast enough for an agent to wait on it. Threshold: median at most 3 minutes and p90 at most 10 minutes over the last 14 days, per head commit from its first run's start to its last run's end. Source: pull-request runs of the CI workflow, read by the portfolio's morning brief
+  serves: G-7
 
 ## Non-goals
 
